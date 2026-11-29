@@ -2,8 +2,8 @@
   "versionCode": 14,
   "versionName": "2.3.5",
   "apkFileId": "1xd5bb6CleLpL2XcDpCRZ7dKnm4vM3Afv",
-  "md5": "4ba1ce8fb660a9375e187633b3f5d467",
-  "sizeBytes": 62918004,
-  "publishedAt": "2026-11-30T07:42:36+09:00",
-  "notes": "새 버전 확인 경로를 GitHub Pages로 전환했습니다\n- 배포하면 콘솔 작업 없이 새 버전 알림이 바로 뜹니다\n- 확인이 늦지 않게 매번 새로 받아 옵니다(캐시 금지)"
+  "md5": "0c522ab5be479f15c7ebfaede55b0a98",
+  "sizeBytes": 63180339,
+  "publishedAt": "2026-11-30T07:51:46+09:00",
+  "notes": "새 버전 확인 경로를 GitHub Pages로 전환했습니다\n- 배포하면 콘솔 작업 없이 새 버전 알림이 바로 뜹니다\n- 60MB가 넘는 APK도 확인 페이지 없이 바로 내려받습니다"
 }
