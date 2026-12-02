@@ -487,7 +487,7 @@
       else if (k === 'inviteCode') { if (trip.inviteCode) out.inviteCode = String(trip.inviteCode).trim().toUpperCase(); }
       /* v33: 일정 간 여유·목표 예산은 0도 쓴다(여유 없음·목표 없음). 0을 빈 값으로 보내면
          다른 기기에서 '없음'과 '기본값'을 구분하지 못한다 */
-      else if (k === 'bufferMin') { out.bufferMin = Number(trip.bufferMin) > 0 ? Math.round(Number(trip.bufferMin)) : 0; }
+      else if (k === 'bufferMin') { out.bufferMin = Core.bufferOf(trip); }
       else if (k === 'budgetKRW') { out.budgetKRW = Number(trip.budgetKRW) > 0 ? Math.round(Number(trip.budgetKRW)) : 0; }
       else out[k] = trip[k] || '';
     });
