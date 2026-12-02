@@ -34,6 +34,9 @@
   var tokenPromise = null;
   var tokenUid = '';
   var REDIRECT_KEY = 'triplog.redirectPending';
+  /* v34: 로그인 상태 확인이 끝났는가 — 새로고침 직후에는 onAuthStateChanged가 오기 전까지
+     아무 계정도 없는 것처럼 보인다. 그 사이 '일행이 아니에요'로 여행 화면을 닫지 않게 한다 */
+  var settled = false;
 
   /* ------------------------------------------------------------ 상태 */
   function snapUser(u) {
@@ -147,6 +150,9 @@
   };
   Auth.signInAt = function () { return signInAt || 0; };
   Auth.tokenAt = function () { return tokenAt || 0; };
+  /** 로그인 상태 확인이 아직 끝나지 않았는가 (새로고침 직후의 짧은 구간) */
+  Auth.pending = function () { return !!started && !settled; };
+  Auth.testSetPending = function (v) { started = true; settled = !v; };
 
   /* --------------------------------------------- v34: 인앱 브라우저 감지
      카카오톡·인스타그램·네이버·라인 같은 앱의 내장 브라우저는 Google 로그인 팝업을 막고
@@ -253,7 +259,8 @@
           fbMod.setPersistence(auth, fbMod.browserLocalPersistence).catch(function () {});
         }
       } catch (e) {}
-      fbMod.onAuthStateChanged(auth, function (u) { setUser(u, { remember: true }); }, function (e) {
+      fbMod.onAuthStateChanged(auth, function (u) { settled = true; setUser(u, { remember: true }); }, function (e) {
+        settled = true;
         lastError = Auth.errorText(e); lastCode = (e && e.code) || '';
         emit();
       });
@@ -404,8 +411,10 @@
       /* v34: 리다이렉트로 나갔다 돌아왔는데 결과가 비어 있으면 이유를 남긴다
          (인앱 브라우저·서드파티 스토리지 차단에서 자주 난다 — 로그인 시트에 그대로 보인다) */
       afterRedirect(hadPending);
+      settled = true;
       return Auth.signedIn();
     }).catch(function (e) {
+      settled = true;
       lastError = Auth.errorText(e); lastCode = (e && e.code) || '';
       emit();
       return false;
@@ -493,6 +502,7 @@
     provider = null; auth = null; fbMod = null; appMod = null; loading = null; started = false;
     busy = false; lastError = ''; lastCode = ''; user = null; listeners = [];
     rawUser = null; signInAt = 0; tokenAt = 0; tokenPromise = null; tokenUid = '';
+    settled = false;
     clearRedirect();
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -67,7 +67,10 @@
     if (!trip) return;
     // 본인이 방장이거나 일행으로 등록된 여행만 연다 (일행에서 빠졌으면 입장하지 않는다)
     var user = (TL.Auth && TL.Auth.signedIn && TL.Auth.signedIn()) ? TL.Auth.currentUser() : null;
-    if (!TL.Core.canViewTrip(trip, user)) {
+    /* v34: 새로고침 직후에는 로그인 계정이 복원되기 전이다 — 그 짧은 구간에는 화면을 닫지 않고,
+       로그인이 끝나면 화면이 다시 그려지면서 판단한다 (URL로 연 여행이 홈으로 튕기지 않게) */
+    var pending = !!(TL.Auth && TL.Auth.pending && TL.Auth.pending());
+    if (!pending && !TL.Core.canViewTrip(trip, user)) {
       App.view.screen = 'home'; App.view.tripId = null;
       setHash(); render();
       UI.toast(trip.sample ? '로그인하면 예시 여행을 체험할 수 있어요' : '이 여행의 일행이 아니에요 · 초대 링크로 다시 참여해 주세요', 3200);
@@ -146,7 +149,8 @@
     if (v.screen === 'trip' && !trip) { v.screen = 'home'; v.tripId = null; }
     if (v.screen === 'trip' && trip) {
       var viewer = (TL.Auth && TL.Auth.signedIn && TL.Auth.signedIn()) ? TL.Auth.currentUser() : null;
-      if (!Core.canViewTrip(trip, viewer)) {
+      var authPending = !!(TL.Auth && TL.Auth.pending && TL.Auth.pending());
+      if (!authPending && !Core.canViewTrip(trip, viewer)) {
         // 방장이 일행에서 뺐거나 로그아웃된 경우 — 목록으로 되돌린다
         v.screen = 'home'; v.tripId = null;
         trip = null;
@@ -615,6 +619,7 @@
               Store.openRemote(curTrip.id).catch(function () {});
             }
           } catch (e) {}
+          render();   // v34: 로그인이 끝나면 그동안 미뤄 둔 여행 화면 판단(일행 여부)을 다시 한다
         });
       }
     } catch (e) { console.warn('[triplog] auth', e); }
