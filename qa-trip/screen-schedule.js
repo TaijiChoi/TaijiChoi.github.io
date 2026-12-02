@@ -308,7 +308,7 @@
     var cur = active == null ? Core.bufferOf(trip) : active;
     return '<div class="buffer-row">' +
       '<span class="tiny muted">일정 사이 여유</span>' +
-      '<span class="chips tiny">' + Core.BUFFERS.map(function (m) {
+      '<span class="chips-tiny">' + Core.BUFFERS.map(function (m) {
         var on = cur === m;
         return '<button type="button" class="chip' + (on ? ' active' : '') + '" data-action="set-buffer" data-min="' + m + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
           (m ? m + '분' : '없음') + '</button>';

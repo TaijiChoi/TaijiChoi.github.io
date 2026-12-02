@@ -983,7 +983,7 @@
         '<input class="input" id="f_dur" type="number" min="0" max="1440" step="15" inputmode="numeric" placeholder="분 단위" value="' + durVal + '">' +
         '<span class="tiny muted" style="flex:none;align-self:center">분</span>' +
       '</div>' +
-      '<div class="chips tiny" style="margin-top:8px">' + [30, 60, 90, 120].map(function (m) {
+      '<div class="chips-tiny" style="margin-top:8px">' + [30, 60, 90, 120].map(function (m) {
         return '<button type="button" class="chip' + (Number(durVal) === m ? ' active' : '') + '" data-action="dur-preset" data-min="' + m + '">' + m + '분</button>';
       }).join('') + '<button type="button" class="chip" data-action="dur-preset" data-min="0">없음</button></div>' +
       '<div class="hintline">소요 시간을 넣으면 끝나는 시각을 보여 주고, 다음 일정까지 이동·여유 시간이 모자라면 알려 드려요.</div></div>';
@@ -1989,7 +1989,7 @@
     var html = '<div class="note">목표 금액을 넣으면 지금까지의 지출과 비교해 진행률을 보여 주고, 80%·100%에 닿으면 가계부 위에 알려 드려요.</div>' +
       '<div class="form-row mt12"><label class="fl">목표 예산 (원)</label>' +
         '<input class="input" id="f_budget" type="number" min="0" step="10000" inputmode="numeric" placeholder="예: 1500000" value="' + (b.budget || '') + '">' +
-        '<div class="chips tiny" style="margin-top:8px">' + [300000, 500000, 1000000, 2000000].map(function (v) {
+        '<div class="chips-tiny" style="margin-top:8px">' + [300000, 500000, 1000000, 2000000].map(function (v) {
           return '<button type="button" class="chip" data-action="budget-preset" data-v="' + v + '">' + Core.fmt(v / 10000) + '만원</button>';
         }).join('') + '</div>' +
         '<div class="hintline">지금까지 총지출은 ' + Core.won(b.spent) + '이에요.</div></div>' +
