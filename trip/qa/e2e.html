@@ -2108,6 +2108,7 @@
       '  onSnapshot: function (ref, cb, onErr) { var s = { kind: ref.kind, path: ref.path, cb: cb }; __flaky.subs.push(ref.path); __qaFire(ref.path); return function () {}; }',
       '};',
       'TL.Store.clearAll();',
+      'TL.Store.connect = __realConnect;            // 가짜 방 대신 진짜 연결(모의 Firestore)로 검사한다',
       'TL.Store.testInjectRemote(__flakyFs, {});',
       'globalThis.__fTrip = TL.Store.createTrip({ name: "v34 경합", startDate: "2026-12-10", endDate: "2026-12-11" });',
       'globalThis.__fConn = null;',
@@ -2122,6 +2123,7 @@
       'TL.Store.testInjectRemote(null, null);',
       'TL.Store.disconnect();',
       'TL.Store.clearAll();',
+      'TL.Store.connect = __qaStubConnect;',
       'TL.Auth.testSignIn({ uid: "qa1", displayName: "테스트 재원", email: "qa@example.com" });'
     ].join('\n'));
     await sleep(300);
