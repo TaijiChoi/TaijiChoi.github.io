@@ -1522,11 +1522,14 @@
     iw.eval('globalThis.__ivIO = { writeDoc: function () { return Promise.resolve(true); }, deleteDoc: function () { return Promise.resolve(true); }, subscribeColl: function () { return function () {}; } }; TL.Account.testSetIO(__ivIO);');
     iw.eval('TL.Store.connect = function () { var e = new Error(TL.Store.GONE_MESSAGE); e.code = "notfound"; return Promise.reject(e); };');
     iw.eval('TL.Auth.testSignIn({ uid: "qa9", displayName: "초대 손님", email: "invite@example.com" })');
+    // v32 규칙에서는 없는 방도 '권한 없음'으로 답해 존재를 숨긴다 → '삭제된 링크' 또는 '재발급된 코드' 안내 중 하나면 된다
     var goneShown = false;
     for (var iv2 = 0; iv2 < 100; iv2++) {
       await sleep(150);
       idoc = inv.contentDocument;
-      if (idoc && idoc.body.textContent.indexOf('삭제되었거나 유효하지 않은 초대 링크예요') >= 0) { goneShown = true; break; }
+      var bodyTx = idoc ? idoc.body.textContent : '';
+      if (bodyTx.indexOf('삭제되었거나 유효하지 않은 초대 링크예요') >= 0 ||
+          bodyTx.indexOf('방장이 초대 코드를 새로 발급했어요') >= 0) { goneShown = true; break; }
     }
     ok(goneShown, '없는·폭파된 초대 링크: 유효하지 않다는 안내');
     ok(idoc && !idoc.querySelector('#f_code'), '참여 시트를 열지 않음');
