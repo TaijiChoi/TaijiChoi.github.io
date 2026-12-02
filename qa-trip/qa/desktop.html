@@ -590,6 +590,7 @@
     await sleep(200);
 
     /* ============ v33: 시간 박스·플랜B·예약 현황·목표 예산·체크리스트 (데스크톱) ============ */
+    async function clickSel(sel) { await click(q(sel)); }
     w.eval('TL.Store.clearAll();');
     await sleep(200);
     var v33 = w.eval('(function(){var t=TL.Store.createTrip({name:"v33 데스크톱",destination:"오사카",startDate:"2026-12-05",endDate:"2026-12-08"});TL.App.openTrip(t.id,"schedule");return t.id;})()');
