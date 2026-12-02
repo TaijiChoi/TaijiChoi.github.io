@@ -4,6 +4,7 @@
   var TL = (root.TL = root.TL || {});
   var Core = TL.Core, Store = TL.Store, UI = TL.UI;
   var S = (TL.Screens = TL.Screens || {});
+  var A = (TL.Actions = TL.Actions || {});
 
   /* 여행 상세 상단 (커버 + 요약) */
   S.tripHeader = function (trip) {
@@ -63,6 +64,20 @@
       '<span class="rb-ic">' + UI.icon('receipt', 18) + '</span>' +
       '<span class="rb-tx"><b>예약 보관함</b><small>예약 확인서를 붙여넣으면 일정 초안을 만들어요</small></span>' +
       '<span class="pill ' + (n ? 'gray' : 'blue') + '">' + (n ? n + '건' : '열기') + '</span>' +
+    '</button>';
+  };
+
+  /** v33: 저장된 예약이 있으면 한눈에 보는 줄을 하나 더 — 가장 가까운 취소 마감/이용일을 앞에 보여 준다 */
+  S.reserveDashBar = function (trip) {
+    var n = ((trip.data && trip.data.reservations) || []).length;
+    if (!n) return '';
+    var next = Core.nextDeadline(trip);
+    var sub = next ? UI.esc(next.group.title) + ' · ' + UI.esc(next.label) : '확정번호·취소 마감일·D-day를 한 화면에';
+    return '<button class="res-bar dash" data-action="open-reserve-dash">' +
+      '<span class="rb-ic">' + UI.icon('bell', 18) + '</span>' +
+      '<span class="rb-tx"><b>예약 현황</b><small>' + sub + '</small></span>' +
+      '<span class="pill ' + (next ? (next.tone === 'red' ? 'red' : next.tone === 'amber' ? 'amber' : 'mint') : 'gray') + '">' +
+        UI.esc(next ? next.label : n + '건') + '</span>' +
     '</button>';
   };
 
@@ -222,11 +237,21 @@
     var pairs = Core.overlapPairs(items);
     var overIds = {};
     pairs.forEach(function (p) { overIds[p.aId] = 1; overIds[p.bId] = 1; });
+    /* v33: 일정 사이 이동 시간 + 여유(15/30분) — 끝나는 시각 + 이동 + 여유 > 다음 시작이면 빠듯함 */
+    var buffer = Core.bufferOf(trip);
+    var gaps = Core.travelGaps(items, S.routeStateOf(items).route, buffer);
+    var gapBy = {};
+    gaps.forEach(function (g) { gapBy[g.aId] = g; });
+    var tights = gaps.filter(function (g) { return g.tight; });
+    var tightBy = {};
+    tights.forEach(function (g) { tightBy[g.bId] = g; });
     var html = '';
     html += '<div class="body">';
     html += S.reserveBar(trip);
+    html += S.reserveDashBar(trip);
     html += S.overviewBar(trip);
     html += S.dayChips(trip, day, 'pick-day');
+    html += S.bufferRow(trip, buffer);
     html += '<div class="row between" style="margin:14px 2px 6px">' +
       '<span class="tiny muted">' + Core.daySubLabel(trip, day) + '</span>' +
       '<span class="row" style="gap:10px">' +
@@ -247,6 +272,18 @@
         '<br><small>저장은 그대로 되었어요. 시간을 조정해 보세요.</small></span></div>';
     }
 
+    if (tights.length) {
+      html += '<div class="warn-bar tight">' + UI.icon('clock', 16) +
+        '<span><b>이동 시간이 빠듯한 구간 ' + tights.length + '곳</b><br>' +
+        tights.map(function (g) {
+          return UI.esc(g.aTime + ' ' + g.aTitle) + ' → ' + UI.esc(g.bTime + ' ' + g.bTitle) +
+            ' <small>이동 ' + Core.durLabel(g.travelMin) + ' + 여유 ' + g.bufferMin + '분 = ' +
+            Core.durLabel(g.travelMin + g.bufferMin) + ' 필요한데 ' +
+            Core.durLabel(g.slackMin * -1) + ' 부족</small>';
+        }).join('<br>') +
+        '<br><small>일정을 조금 늦추거나 여유 시간을 줄여 보세요. 저장은 그대로 되었어요.</small></span></div>';
+    }
+
     if (!items.length) {
       html += '<div class="empty" style="margin-top:6px">' +
         '<div class="emo">🗺️</div>' +
@@ -257,7 +294,7 @@
       '</div>';
     } else {
       html += '<div class="tl" id="tl-list" data-day="' + UI.esc(day) + '">' + items.map(function (it, i) {
-        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id]);
+        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, tightBy[it.id] || null);
       }).join('') + '</div>';
       html += '<button class="btn btn-ghost" data-action="add-schedule" data-day="' + day + '" style="margin-top:6px">' +
         UI.icon('plus') + '일정 추가</button>';
@@ -266,13 +303,39 @@
     return html;
   };
 
-  S.scheduleItem = function (trip, it, n, total, overlap) {
+  /** v33: 일정 사이 여유 시간 칩 줄 (0/15/30분, 여행에 저장) */
+  S.bufferRow = function (trip, active) {
+    var cur = active == null ? Core.bufferOf(trip) : active;
+    return '<div class="buffer-row">' +
+      '<span class="tiny muted">일정 사이 여유</span>' +
+      '<span class="chips-tiny">' + Core.BUFFERS.map(function (m) {
+        var on = cur === m;
+        return '<button type="button" class="chip' + (on ? ' active' : '') + '" data-action="set-buffer" data-min="' + m + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+          (m ? m + '분' : '없음') + '</button>';
+      }).join('') + '</span>' +
+    '</div>';
+  };
+  /** 여유 시간 바꾸기 — 여행에 저장해 두고(다른 기기와도 공유) 바로 다시 그린다 */
+  A['set-buffer'] = function (el) {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    var n = Number(el.getAttribute('data-min'));
+    if (!isFinite(n) || n < 0) n = 0;
+    Store.updateTrip(trip.id, { bufferMin: n });
+    UI.toast(n ? '일정 사이 여유를 ' + n + '분으로 두었어요' : '일정 사이 여유를 두지 않았어요', 1800);
+  };
+
+  S.scheduleItem = function (trip, it, n, total, overlap, gap, tightGap) {
     var cat = Core.schedCat(it.category);
     var links = Core.placeLinks(it);
     var hasPlace = !!(it.place || it.title || it.placeName);
-    var time = it.time ? '<span class="tl-time">' + UI.esc(it.time) + '</span>' : '<span class="tl-time none">시간 미정</span>';
+    var box = Core.timeBoxOf(it);
+    var time = it.time
+      ? '<span class="tl-time">' + UI.esc(it.time) + (box && box.hasLen ? '<span class="tl-span">~' + Core.minLabel(box.end) + '</span>' : '') + '</span>'
+      : '<span class="tl-time none">시간 미정</span>';
     var geo = Core.hasGeo(it);
-    return '<div class="tl-item cat-' + cat.key + (overlap ? ' overlap' : '') + '" data-id="' + UI.esc(it.id) + '">' +
+    var planB = Core.planBHas(it.planB) ? it.planB : null;
+    return '<div class="tl-item cat-' + cat.key + (overlap ? ' overlap' : '') + (tightGap ? ' tight' : '') + '" data-id="' + UI.esc(it.id) + '">' +
       '<div class="tl-badge">' + n + '</div>' +
       '<div class="tl-card">' +
         '<div class="tl-top">' +
@@ -283,7 +346,10 @@
         '</div>' +
         (it.address ? '<div class="tl-addr">' + UI.esc(it.address) + '</div>' : '') +
         (it.memo ? '<div class="tl-memo">' + UI.esc(it.memo) + '</div>' : '') +
+        (planB ? '<div class="tl-planb">' + UI.icon('swap', 12) + '<span>플랜B · ' + UI.esc(Core.planBName(planB)) + '</span></div>' : '') +
         (overlap ? '<div class="tl-warn">' + UI.icon('clock', 12) + '시간이 겹쳐요</div>' : '') +
+        (tightGap ? '<div class="tl-warn tight">' + UI.icon('clock', 12) + '앞 일정에서 이동 ' + Core.durLabel(tightGap.travelMin) + ' + 여유를 넣으면 ' + Core.durLabel(-tightGap.slackMin) + ' 모자라요</div>' : '') +
+        (gap && gap.travelMin > 0 && !gap.tight ? '<div class="tl-travel">' + UI.icon('swap', 12) + '다음 일정까지 이동 약 ' + Core.durLabel(gap.travelMin) + (gap.road ? ' · 도로' : ' · 직선 추정') + '</div>' : '') +
         '<div class="tl-foot">' +
           '<button type="button" class="drag-handle" data-drag="handle" data-id="' + UI.esc(it.id) + '" aria-label="' + UI.esc(it.title) + ' 순서 바꾸기">' + UI.icon('grip', 15) + '</button>' +
           (hasPlace ?
@@ -291,6 +357,7 @@
             '<a class="tl-map google" href="' + links.google + '" target="_blank" rel="noopener">' + UI.icon('map', 13) + '구글맵</a>' +
             (links.place ? '<a class="tl-map place" href="' + UI.esc(links.place) + '" target="_blank" rel="noopener">장소 정보</a>' : '')
             : '') +
+          '<button type="button" class="tl-map plan' + (planB ? ' on' : '') + '" data-action="plan-b" data-id="' + UI.esc(it.id) + '" aria-label="' + UI.esc(it.title) + ' 플랜B">' + UI.icon('swap', 13) + (planB ? '플랜B 교체' : '플랜B') + '</button>' +
           '<button type="button" class="tl-map exp" data-action="exp-from-sched" data-id="' + UI.esc(it.id) + '" aria-label="' + UI.esc(it.title) + ' 이 일정에 지출 적기">' + UI.icon('wallet', 13) + '지출 적기</button>' +
           '<span class="tl-actions">' +
             '<button class="icon-btn" data-action="move-schedule" data-id="' + UI.esc(it.id) + '" data-dir="-1" ' +

@@ -463,7 +463,7 @@
     notify();
   }
 
-  var META_FIELDS = ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'members', 'rates', 'ratesUpdatedAt', 'ownerUid', 'ownerEmail', 'inviteCode', 'memberUids', 'pendingEmails'];
+  var META_FIELDS = ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'members', 'rates', 'ratesUpdatedAt', 'ownerUid', 'ownerEmail', 'inviteCode', 'memberUids', 'pendingEmails', 'bufferMin', 'budgetKRW'];
   /** 메타 문서에 실어 보낼 값. keys를 주면 그 항목만 담는다(merge 쓰기라 나머지 필드는 그대로 남는다). */  function metaPayload(trip, keys) {
     var use = Array.isArray(keys) && keys.length ? keys.slice() : META_FIELDS.slice();
     /* v32: 일행 목록이 바뀌면 접근 명단도 함께 보낸다 — 방장이 이메일만 적어 둔 일행(pendingEmails)이
@@ -485,6 +485,10 @@
       else if (k === 'ownerUid' || k === 'ownerEmail') { if (trip[k]) out[k] = k === 'ownerEmail' ? String(trip[k]).trim().toLowerCase() : String(trip[k]); }
       // v28: 지금 유효한 초대 코드 (방 문서 코드와 다를 수 있다 — 재발급 때 바뀐다)
       else if (k === 'inviteCode') { if (trip.inviteCode) out.inviteCode = String(trip.inviteCode).trim().toUpperCase(); }
+      /* v33: 일정 간 여유·목표 예산은 0도 쓴다(여유 없음·목표 없음). 0을 빈 값으로 보내면
+         다른 기기에서 '없음'과 '기본값'을 구분하지 못한다 */
+      else if (k === 'bufferMin') { out.bufferMin = Number(trip.bufferMin) > 0 ? Math.round(Number(trip.bufferMin)) : 0; }
+      else if (k === 'budgetKRW') { out.budgetKRW = Number(trip.budgetKRW) > 0 ? Math.round(Number(trip.budgetKRW)) : 0; }
       else out[k] = trip[k] || '';
     });
     out.updatedAt = new Date().toISOString();
@@ -997,6 +1001,30 @@
       list[i] = next;
       if (movedDay || timeChanged) placeScheduleByTime(trip, next);   // v28
       if (trip.remoteCode) remoteWrite(trip, [trip.remoteCode, coll, id], stripId(next));
+      notify();
+      return next;
+    }
+    return null;
+  };
+  /**
+   * v33: 플랜B 원클릭 교체 — 지금 장소/이름을 플랜B로 보내고 플랜B를 메인으로 올린다.
+   * 시간·메모·카테고리는 그대로 둔다(장소만 맞바꾼다).
+   */
+  Store.swapPlanB = function (tripId, id) {
+    if (!Store.canWrite()) { denyLogin(); return null; }
+    var trip = Store.trip(tripId);
+    if (!trip) return null;
+    if (!canTouch(trip)) return null;
+    var list = collOf(trip, 'schedules');
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id !== id) continue;
+      var swap = Core.planBSwap(list[i]);
+      if (!swap) return null;
+      var next = Object.assign({}, list[i]);
+      Object.keys(swap.main).forEach(function (k) { next[k] = swap.main[k]; });
+      next.planB = swap.planB;
+      list[i] = next;
+      if (trip.remoteCode) remoteWrite(trip, [trip.remoteCode, 'schedules', id], stripId(next));
       notify();
       return next;
     }
@@ -1597,6 +1625,9 @@
           if (Array.isArray(m.memberUids)) trip.memberUids = m.memberUids.map(String).filter(Boolean);
           else if (!Array.isArray(trip.memberUids)) trip.memberUids = [];
           if (Array.isArray(m.pendingEmails)) trip.pendingEmails = m.pendingEmails.map(String).filter(Boolean);
+          /* v33: 일정 간 여유·목표 예산도 서버 값으로 맞춘다 (다른 기기에서 정한 값을 이 기기도 쓴다) */
+          if (m.bufferMin !== undefined && m.bufferMin !== null && m.bufferMin !== '' && isFinite(Number(m.bufferMin))) trip.bufferMin = Number(m.bufferMin);
+          if (m.budgetKRW !== undefined && m.budgetKRW !== null && m.budgetKRW !== '' && isFinite(Number(m.budgetKRW))) trip.budgetKRW = Number(m.budgetKRW);
           // 다른 기기가 남긴 삭제 기록도 받아들인다 (늦은 쓰기로 되살아난 항목을 다시 숨긴다)
           if (Array.isArray(m.deletedKeys)) {
             m.deletedKeys.forEach(function (d) {
@@ -2170,6 +2201,21 @@
       trips: state.trips.map(exportTrip)
     }, null, 2);
   };
+  /** 백업 파일의 플랜B 한 건을 안전한 모양으로 (없으면 null로 저장하지 않는다) */
+  function sanitizePlanB(b) {
+    if (!b || typeof b !== 'object' || !Core.planBHas(b)) return null;
+    var o = {
+      title: String(b.title || '').slice(0, 60),
+      place: String(b.place || '').slice(0, 60),
+      placeName: String(b.placeName || b.place || '').slice(0, 60),
+      address: String(b.address || '').slice(0, 120),
+      placeUrl: String(b.placeUrl || '').slice(0, 300),
+      source: b.source === 'kakao' || b.source === 'osm' ? b.source : ''
+    };
+    if (Core.hasGeo(b)) { o.lat = Number(b.lat); o.lng = Number(b.lng); }
+    else { o.lat = null; o.lng = null; }
+    return o;
+  }
   /** 백업 파일의 여행 하나를 앱이 기대하는 모양으로 고친다 (깨진 값은 기본값으로) */
   function sanitizeTrip(raw) {
     var t = raw && typeof raw === 'object' ? raw : {};
@@ -2188,6 +2234,9 @@
     var r = Core.rangeOrder(out.startDate, out.endDate);
     out.startDate = r.start;
     out.endDate = Core.diffDays(r.start, r.end) > 59 ? Core.addDays(r.start, 59) : r.end;
+    /* v33: 일정 간 여유·목표 예산도 복원한다 (없으면 저장하지 않아 기존 값·기본값을 그대로 둔다) */
+    if (isFinite(Number(t.bufferMin)) && Number(t.bufferMin) >= 0) out.bufferMin = Math.round(Number(t.bufferMin));
+    if (isFinite(Number(t.budgetKRW)) && Number(t.budgetKRW) > 0) out.budgetKRW = Math.round(Number(t.budgetKRW));
 
     var memIds = {};
     var names = {};
@@ -2256,6 +2305,8 @@
         source: s.source === 'kakao' || s.source === 'osm' ? s.source : '',
         duration: isFinite(Number(s.duration)) && Number(s.duration) > 0 ? Number(s.duration) : 0,
         memo: String(s.memo || '').slice(0, 300),
+        /* v33: 플랜B(대체 장소)도 백업에 담고 복원한다 */
+        planB: sanitizePlanB(s.planB),
         createdAt: typeof s.createdAt === 'string' ? s.createdAt : new Date().toISOString()
       };
     }).filter(Boolean);
@@ -2296,6 +2347,19 @@
         title: String(r.title || '').trim().slice(0, 60) || '예약 메모',
         text: text,
         count: isFinite(Number(r.count)) ? Number(r.count) : 0,
+        /* v33: 확정번호·취소 마감일·이용일·예약 종류·초안 목록 (없던 예약은 빈 값) */
+        kind: typeof r.kind === 'string' ? r.kind.slice(0, 12) : '',
+        confirmNo: String(r.confirmNo || '').slice(0, 24),
+        cancelBy: Core.isISODate(r.cancelBy) ? r.cancelBy : '',
+        useDate: Core.isISODate(r.useDate) ? r.useDate : '',
+        items: (Array.isArray(r.items) ? r.items : []).filter(function (x) { return x && typeof x === 'object'; }).slice(0, 40).map(function (x) {
+          return {
+            title: String(x.title || '').slice(0, 60),
+            kind: String(x.kind || '').slice(0, 12),
+            dateISO: Core.isISODate(x.dateISO) ? x.dateISO : '',
+            ref: String(x.ref || '').slice(0, 24)
+          };
+        }),
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString()
       };
     }).filter(Boolean);

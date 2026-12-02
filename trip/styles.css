@@ -950,3 +950,77 @@ body.dragging{user-select:none;-webkit-user-select:none}
 #join-list .mrow{padding:8px 0}
 #join-list .mem-main small{color:var(--sub-2)}
 .join-new-row{margin-top:12px}
+
+/* ============================================= v33: 시간 박스 · 여유 버퍼 */
+.buffer-row{display:flex;align-items:center;gap:8px;margin:8px 2px 0;flex-wrap:wrap}
+.buffer-row .tiny{flex:none}
+.chips-tiny{display:flex;gap:5px;align-items:center}
+.chips-tiny .chip{height:26px;padding:0 9px;font-size:11.5px;border-radius:13px;gap:3px}
+.tl-time .tl-span{font-size:10.5px;font-weight:650;color:var(--sub);margin-left:1px}
+.tl-warn.tight{background:#FEECEC;color:#B4231F}
+.tl-item.tight .tl-card{border-color:#FFD5D2}
+.tl-travel{display:inline-flex;align-items:center;gap:4px;margin-top:6px;height:22px;padding:0 8px;
+  border-radius:6px;background:#F0F5FF;color:#3A6BC4;font-size:10.5px;font-weight:700}
+.tl-travel svg{width:12px;height:12px}
+.warn-bar.tight{background:#FEF3F2;border-color:#FFD9D6;color:#9B2C28}
+.warn-bar.tight svg{color:#D4574E}
+.warn-bar.tight small{color:#B4564F}
+
+/* ============================================= v33: 플랜B */
+.tl-planb{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:11.5px;font-weight:700;
+  color:#4B3E9E;background:#F1EEFD;border-radius:8px;padding:5px 8px;line-height:1.4}
+.tl-planb svg{width:12px;height:12px;flex:none}
+.tl-planb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-map.plan{background:#F1EEFD;color:#5B46C9}
+.tl-map.plan.on{background:#E4DEFB;color:#4B3E9E}
+.planb-box{border-top:1px dashed #E6ECF5;padding-top:12px;margin-top:4px}
+
+/* ============================================= v33: 목표 예산 */
+.budget-card .bud-top{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;margin-top:2px}
+.budget-card .bud-top b{font-size:19px;font-weight:800;letter-spacing:-.5px}
+.budget-card .bud-top .muted{font-size:12.5px;font-weight:650}
+.bud-pill{margin-left:auto;font-size:11px;font-weight:800;border-radius:999px;padding:4px 9px;white-space:nowrap}
+.bud-pill.ok{background:#E9F8F4;color:#00806E}
+.bud-pill.amber{background:#FFF6E5;color:#A9701A}
+.bud-pill.red{background:#FEF2F2;color:#C0392B}
+.bud-bar{margin-top:9px}
+.bud-bar .fill.ok{background:linear-gradient(90deg,var(--mint),#37D9C4)}
+.bud-bar .fill.amber{background:linear-gradient(90deg,#F5B33C,#F59E0B)}
+.bud-bar .fill.red{background:linear-gradient(90deg,#EF6A5E,#DC3B2F)}
+.budget-card.warn{border-color:#FFE4BC}
+.budget-card.over{border-color:#FFD5D2}
+.hintline.red{color:#C0392B;font-weight:650}
+.hintline.amber{color:#A9701A;font-weight:650}
+
+/* ============================================= v33: 예약 현황 */
+.res-bar.dash{background:linear-gradient(100deg,#F1EEFD,#F7F4FF);border-color:#E3DCFB}
+.res-bar.dash .rb-ic{color:#5B46C9}
+.bk-list{display:flex;flex-direction:column;gap:9px;margin-top:10px}
+.bk-card{border:1px solid var(--line);border-radius:14px;padding:11px 12px;background:#fff}
+.bk-card.red{border-color:#FFD5D2;background:#FFFAFA}
+.bk-card.amber{border-color:#FFE4BC;background:#FFFDF7}
+.bk-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bk-top b{font-size:13.5px;font-weight:780;letter-spacing:-.2px;flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk-kind{flex:none;font-size:9.5px;font-weight:800;border-radius:5px;padding:3px 6px;
+  background:var(--blue-l);color:var(--blue-d)}
+.bk-kind.mint{background:var(--mint-l);color:#00806E}
+.bk-kind.amber{background:#FFF6E5;color:#A9701A}
+.bk-kind.gray{background:#F1F4F9;color:var(--sub)}
+.bk-kind.sm{font-size:9px;padding:2px 5px}
+.bk-meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:7px;font-size:11px;color:var(--sub);font-weight:650}
+.bk-meta b{color:var(--ink-2);font-weight:800}
+.bk-cancel{display:inline-flex;align-items:center;gap:5px;margin-top:7px;font-size:11px;font-weight:800;
+  border-radius:7px;padding:4px 8px;background:#F1F4F9;color:var(--sub)}
+.bk-cancel svg{width:12px;height:12px}
+.bk-cancel.red{background:#FEF2F2;color:#C0392B}
+.bk-cancel.amber{background:#FFF6E5;color:#A9701A}
+.bk-items{margin-top:8px;border-top:1px dashed #EDF1F7;padding-top:6px;display:flex;flex-direction:column;gap:5px}
+.bk-item{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink-2);min-width:0}
+.bk-item .bk-it{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.bk-item .bk-ref{flex:none;font-size:10px;font-weight:750;color:var(--sub-2);background:#F5F7FB;
+  border-radius:5px;padding:2px 5px}
+.bk-item .bk-d{flex:none;font-size:10.5px;font-weight:700;color:var(--sub)}
+.bk-foot{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+.bk-foot .btn.xs{height:28px;font-size:11px;padding:0 9px}
+.res-fields{margin-top:4px}

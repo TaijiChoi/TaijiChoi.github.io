@@ -527,8 +527,15 @@
   };
 
   /* --------------------------------------------------------------- CSV */
+  /**
+   * CSV 한 칸 (v33: 수식 인젝션 방어).
+   * `=`, `+`, `-`, `@`, 탭, CR로 시작하는 값은 엑셀이 수식/명령으로 실행할 수 있다.
+   * 앞에 작은따옴표(')를 붙이면 엑셀이 그 칸을 글자로만 읽는다.
+   * (그 뒤 쉼표·따옴표·줄바꿈이 있으면 CSV 규칙대로 다시 감싼다)
+   */
   Core.csvCell = function (v) {
     var s = v == null ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
     return s;
   };
@@ -1322,6 +1329,8 @@
           line = c; return true;
         });
         if (!line) line = cleanLabel(block.split('\n')[0]) || '예약';
+        /* v33: '무료 취소 2026-12-03까지' 같은 취소 규정 줄은 일정이 아니다 — 초안으로 만들지 않는다 */
+        if (/^(무료\s*취소|취소\s*(?:기한|마감|불가|수수료|정책)|free\s*cancel)/i.test(line)) return;
         out.drafts.push({
           kind: 'etc', title: line.slice(0, 60), category: 'etc',
           time: times[0] ? times[0].label : '', dayKey: DAY(firstDate), dateISO: firstDate,
@@ -1339,6 +1348,253 @@
     });
     out.drafts.forEach(function (d, i) { d.key = 'rd' + i; });
     return out;
+  };
+
+  /* ======================================================= v33 helpers */
+
+  /* ------------------------------------------------ 시간 박스 · 이동 시간 */
+  /**
+   * 일정 하나의 '시간 박스'. 시작·끝·길이(분).
+   * · endTime이 시작보다 뒤면 그 구간을 쓴다
+   * · 없으면 duration(분)을 쓴다
+   * · 둘 다 없으면 길이 0 (시작 시각만 아는 일정)
+   * · 시작 시각이 없으면 null (비교 대상이 아니다)
+   */
+  Core.timeBoxOf = function (it) {
+    if (!it) return null;
+    var start = Core.timeMin(it.time);
+    if (start == null) return null;
+    var end = Core.timeMin(it.endTime);
+    var len = 0;
+    if (end != null && end > start) len = end - start;
+    else if (Number(it.duration) > 0) len = Math.min(1440, Math.round(Number(it.duration)));
+    return { start: start, end: start + len, len: len, hasLen: len > 0 };
+  };
+  /** 고를 수 있는 여유 시간(분). 0 = 여유 없음 */
+  Core.BUFFERS = [0, 15, 30];
+  /** 여행의 여유 버퍼(분). 저장값이 없으면 15분 */
+  Core.bufferOf = function (trip) {
+    if (!trip || trip.bufferMin === undefined || trip.bufferMin === null || trip.bufferMin === '') return 15;
+    var n = Number(trip.bufferMin);
+    if (!isFinite(n) || n < 0) return 15;
+    return Core.BUFFERS.indexOf(n) >= 0 ? n : 15;
+  };
+  /**
+   * 시간이 있는 일정을 시작 시각 순으로 세우고, 이어지는 두 일정 사이의 이동·여유를 계산한다.
+   * 반환: [{aId,bId,aTitle,bTitle,aTime,bTime,aEnd,aEndLabel,aHasLen,travelMin,km,road,
+   *         bufferMin,needMin,needLabel,slackMin,tight}]
+   * · need = 이전 일정 끝 + 이동 시간 + 여유
+   * · slack = 다음 일정 시작 − need  (음수면 부족)
+   * · tight = 부족하되, 이미 겹치는 구간(끝이 다음 시작보다 늦음)은 겹침 경고가 맡으므로 뺀다
+   *   그리고 이동 시간이나 일정 길이 중 하나는 알아야 판단한다(시각만 있는 일정끼리는 경고하지 않음)
+   */
+  Core.travelGaps = function (items, route, bufferMin) {
+    var buffer = Number(bufferMin);
+    if (!isFinite(buffer) || buffer < 0) buffer = 0;
+    var timed = [];
+    (items || []).forEach(function (it, i) {
+      var box = Core.timeBoxOf(it);
+      if (!box) return;
+      timed.push({ it: it, idx: i, start: box.start, end: box.end, len: box.len });
+    });
+    timed.sort(function (a, b) { return (a.start - b.start) || (a.idx - b.idx); });
+    var segMap = {};
+    Core.routeSegments(items, route).forEach(function (s) { segMap[String(s.fromId) + '>' + String(s.toId)] = s; });
+    var out = [];
+    for (var i = 0; i + 1 < timed.length; i++) {
+      var a = timed[i], b = timed[i + 1];
+      var seg = segMap[String(a.it.id) + '>' + String(b.it.id)];
+      var travel = 0, km = 0, road = false;
+      if (seg) { travel = Math.round(seg.road ? seg.min : seg.carMin); km = seg.km; road = !!seg.road; }
+      else if (Core.hasGeo(a.it) && Core.hasGeo(b.it)) { km = Core.distanceKm(a.it, b.it); travel = Core.carMin(km); }
+      var need = a.end + travel + buffer;
+      var slack = b.start - need;
+      out.push({
+        aId: a.it.id, bId: b.it.id,
+        aTitle: a.it.title || '', bTitle: b.it.title || '',
+        aTime: a.it.time || '', bTime: b.it.time || '',
+        aEnd: a.end, aEndLabel: Core.minLabel(a.end), aHasLen: a.len > 0,
+        travelMin: travel, km: km, road: road, bufferMin: buffer,
+        needMin: need, needLabel: Core.minLabel(need), slackMin: slack,
+        tight: slack < 0 && a.end < b.start && (travel > 0 || a.len > 0)
+      });
+    }
+    return out;
+  };
+  /** 빠듯한(이동+여유가 모자란) 구간만 */
+  Core.tightSegments = function (items, route, bufferMin) {
+    return Core.travelGaps(items, route, bufferMin).filter(function (g) { return g.tight; });
+  };
+  /** 카드에 붙일 '이 일정에서 나와 다음 일정까지' 정보 (aId → gap) */
+  Core.travelMap = function (items, route, bufferMin) {
+    var map = {};
+    Core.travelGaps(items, route, bufferMin).forEach(function (g) { map[g.aId] = g; });
+    return map;
+  };
+
+  /* ------------------------------------------------------- 플랜B (대체 장소) */
+  Core.PLANB_FIELDS = ['title', 'place', 'placeName', 'address', 'placeUrl', 'lat', 'lng', 'source'];
+  /** 일정의 지금 장소 정보를 플랜B와 같은 모양으로 뽑는다 */
+  Core.planBFields = function (it) {
+    it = it || {};
+    var geo = Core.hasGeo(it);
+    return {
+      title: String(it.title || '').slice(0, 60),
+      place: String(it.place || '').slice(0, 60),
+      placeName: String(it.placeName || it.place || '').slice(0, 60),
+      address: String(it.address || '').slice(0, 120),
+      placeUrl: String(it.placeUrl || '').slice(0, 300),
+      lat: geo ? Number(it.lat) : null,
+      lng: geo ? Number(it.lng) : null,
+      source: it.source || ''
+    };
+  };
+  /** 플랜B가 실제로 저장돼 있는가 (이름이나 좌표가 하나라도 있으면) */
+  Core.planBHas = function (b) {
+    if (!b || typeof b !== 'object') return false;
+    return !!(String(b.title || '').trim() || String(b.placeName || b.place || '').trim() || Core.hasGeo(b));
+  };
+  /** 플랜B 이름 (없으면 '') */
+  Core.planBName = function (b) {
+    if (!Core.planBHas(b)) return '';
+    return String(b.title || b.placeName || b.place || '').trim();
+  };
+  /**
+   * 원클릭 교체: 지금 장소/이름과 플랜B를 맞바꾼 순수 계산.
+   * 반환 { main: 다음 메인 필드, planB: 이전 메인이 들어갈 플랜B }. 플랜B가 없으면 null.
+   */
+  Core.planBSwap = function (it) {
+    if (!it) return null;
+    var b = it.planB;
+    if (!Core.planBHas(b)) return null;
+    var geo = Core.hasGeo(b);
+    var name = String(b.placeName || b.place || b.title || '').slice(0, 60);
+    var main = {
+      title: String(b.title || name).slice(0, 60),
+      place: String(b.place || name).slice(0, 60),
+      placeName: name,
+      address: String(b.address || '').slice(0, 120),
+      placeUrl: String(b.placeUrl || '').slice(0, 300),
+      lat: geo ? Number(b.lat) : null,
+      lng: geo ? Number(b.lng) : null,
+      source: b.source || ''
+    };
+    return { main: main, planB: Core.planBFields(it) };
+  };
+
+  /* ------------------------------------------------------------ 목표 예산 */
+  /** 여행 목표 예산(원). 없으면 0 */
+  Core.budgetOf = function (trip) {
+    var n = Number(trip && trip.budgetKRW);
+    return isFinite(n) && n > 0 ? Math.round(n) : 0;
+  };
+  /**
+   * 예산 진행률. state: 'none'(목표 없음) · 'ok' · 'warn'(80% 이상) · 'over'(초과)
+   * spent는 총지출(원화 환산, 나만 보기 포함)이다.
+   */
+  Core.budgetStatus = function (trip, data) {
+    var budget = Core.budgetOf(trip);
+    var t = Core.totals(trip, data || (trip && trip.data));
+    var spent = t.total;
+    if (!budget) return { budget: 0, spent: spent, pct: 0, remaining: 0, over: 0, state: 'none' };
+    var pct = Math.round((spent / budget) * 100);
+    var state = spent > budget ? 'over' : (pct >= 80 ? 'warn' : 'ok');
+    return {
+      budget: budget, spent: spent, pct: pct,
+      remaining: budget - spent, over: Math.max(0, spent - budget), state: state
+    };
+  };
+
+  /* ------------------------------------------------ D-day · 취소 마감일 */
+  /** 날짜 하나의 D-day 글자: D-3 / D-DAY / D+2 / '' */
+  Core.ddayOf = function (iso, todayISO) {
+    if (!Core.isISODate(iso)) return '';
+    var d = Core.diffDays(todayISO || Core.todayISO(), iso);
+    if (d > 0) return 'D-' + d;
+    if (d === 0) return 'D-DAY';
+    return 'D+' + (-d);
+  };
+  /**
+   * 취소 마감일 상태. 지났으면 tone 'red', 오늘이면 'red', 3일 이내 'amber', 그 뒤 'gray'.
+   * 날짜가 없으면 null.
+   */
+  Core.cancelStatus = function (cancelBy, todayISO) {
+    if (!Core.isISODate(cancelBy)) return null;
+    var d = Core.diffDays(todayISO || Core.todayISO(), cancelBy);
+    if (d < 0) return { days: d, tone: 'red', label: '취소 마감 지남' };
+    if (d === 0) return { days: 0, tone: 'red', label: '오늘 취소 마감' };
+    if (d <= 3) return { days: d, tone: 'amber', label: '취소 마감 D-' + d };
+    return { days: d, tone: 'gray', label: '취소 마감 D-' + d };
+  };
+  /** 글 안의 '확정번호' (parseReservations와 같은 규칙) */
+  Core.confirmNoIn = function (text) { return refIn(text) || ''; };
+  /**
+   * 글에서 취소 마감일을 찾는다.
+   * '취소 기한', '취소 마감일', '무료 취소', 'free cancellation'이 있는 줄에서 가장 가까운 날짜를 쓴다.
+   */
+  Core.cancelByIn = function (text, fallbackYear) {
+    var lines = String(text || '').split('\n');
+    var re = /(취소\s*(?:기한|마감일?|가능\s*기한|수수료)|무료\s*취소|free\s*cancel[a-z]*)/i;
+    for (var i = 0; i < lines.length; i++) {
+      var m = re.exec(lines[i]);
+      if (!m) continue;
+      var ds = Core.datesIn(lines[i], fallbackYear);
+      if (!ds.length) continue;
+      var best = ds[0];
+      for (var j = 1; j < ds.length; j++) {
+        if (Math.abs(ds[j].index - m.index) < Math.abs(best.index - m.index)) best = ds[j];
+      }
+      return best.iso;
+    }
+    return '';
+  };
+  /**
+   * 예약 보관함을 한눈에 보는 묶음 (v33).
+   * 저장된 예약마다 항공·숙소 등 초안(items)과 확정번호·이용일·취소 마감일을 모으고,
+   * 가까운 날짜(취소 마감 → 이용일) 순으로 세운다. 날짜가 없는 예약은 뒤로.
+   */
+  Core.bookingGroups = function (trip, todayISO) {
+    var today = todayISO || Core.todayISO();
+    var list = ((trip && trip.data && trip.data.reservations) || []).map(function (r) {
+      var items = Array.isArray(r && r.items) ? r.items.filter(Boolean).map(function (x) {
+        return {
+          title: String(x.title || '').slice(0, 60),
+          kind: String(x.kind || '').slice(0, 12),
+          dateISO: Core.isISODate(x.dateISO) ? x.dateISO : '',
+          ref: String(x.ref || '').slice(0, 24),
+          dday: Core.ddayOf(Core.isISODate(x.dateISO) ? x.dateISO : '', today)
+        };
+      }) : [];
+      var useDate = Core.isISODate(r && r.useDate) ? r.useDate : (items[0] && items[0].dateISO) || '';
+      var cancelBy = Core.isISODate(r && r.cancelBy) ? r.cancelBy : '';
+      var confirmNo = String((r && r.confirmNo) || (items[0] && items[0].ref) || '').slice(0, 24);
+      var useIn = useDate ? Core.diffDays(today, useDate) : null;
+      var cancelIn = cancelBy ? Core.diffDays(today, cancelBy) : null;
+      var key = 100000;
+      if (cancelIn != null && cancelIn >= 0) key = Math.min(key, cancelIn * 2);
+      if (useIn != null && useIn >= 0) key = Math.min(key, useIn * 2 + 1);
+      return {
+        id: String((r && r.id) || ''), rec: r || {},
+        title: String((r && r.title) || '예약 메모').slice(0, 60),
+        kind: String((r && r.kind) || (items[0] && items[0].kind) || 'etc'),
+        confirmNo: confirmNo, useDate: useDate, cancelBy: cancelBy,
+        useDday: Core.ddayOf(useDate, today), cancel: Core.cancelStatus(cancelBy, today),
+        items: items, sortKey: key
+      };
+    });
+    list.sort(function (a, b) { return (a.sortKey - b.sortKey) || String(b.rec.createdAt || '').localeCompare(String(a.rec.createdAt || '')); });
+    return list;
+  };
+  /** 한눈에 보기 줄에 필요한 가장 가까운 마감 (없으면 null) */
+  Core.nextDeadline = function (trip, todayISO) {
+    var groups = Core.bookingGroups(trip, todayISO);
+    for (var i = 0; i < groups.length; i++) {
+      if (groups[i].cancel) return { group: groups[i], label: groups[i].cancel.label, tone: groups[i].cancel.tone };
+    }
+    for (var j = 0; j < groups.length; j++) {
+      if (groups[j].useDday) return { group: groups[j], label: groups[j].useDday, tone: 'gray' };
+    }
+    return null;
   };
 
   /* ------------------------------------------------------------ misc */

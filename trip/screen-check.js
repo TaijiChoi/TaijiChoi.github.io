@@ -5,18 +5,44 @@
   var Core = TL.Core, Store = TL.Store, UI = TL.UI;
   var S = (TL.Screens = TL.Screens || {});
 
-  S.DEFAULT_CHECKLIST = [
-    '여권 유효기간 6개월 이상 확인',
-    '항공권 · 숙소 예약 확인서 저장',
-    '여행자보험 가입',
-    'eSIM / 유심 준비',
-    '충전기 · 보조배터리',
-    '상비약 (소화제 · 밴드)',
-    '세면도구 · 선크림',
-    '현금 환전',
-    '접이식 우산',
-    '멀티 어댑터'
-  ];
+  /* v33: 출발 전 체크리스트 템플릿 — 국내여행 / 해외여행을 한 번에 불러온다 */
+  S.CHECK_TEMPLATES = {
+    domestic: [
+      '신분증 · 운전면허증',
+      '숙소 · 교통 예약 확인',
+      '숙소 체크인 시간 확인',
+      '휴대폰 충전기',
+      '보조배터리',
+      '세면도구 · 속옷',
+      '상비약 (소화제 · 밴드)',
+      '접이식 우산',
+      '편한 신발',
+      '현금 · 카드',
+      '차량 주유 · 충전 확인'
+    ],
+    abroad: [
+      '여권 유효기간 6개월 이상 확인',
+      '여권 사본 · 사진',
+      '항공권 · 숙소 예약 확인서 저장',
+      '여행자보험 가입',
+      'eSIM / 유심 준비',
+      '해외 결제 카드 · 현금 환전',
+      '충전기 · 보조배터리',
+      '멀티 어댑터',
+      '상비약 (소화제 · 밴드)',
+      '세면도구 · 선크림',
+      '접이식 우산',
+      '입국 서류 · 비자 확인'
+    ]
+  };
+  /* 예전 이름은 그대로 둔다 (해외여행 기본 목록) */
+  S.DEFAULT_CHECKLIST = S.CHECK_TEMPLATES.abroad;
+  S.checkTemplateOf = function (kind) {
+    return S.CHECK_TEMPLATES[kind === 'domestic' ? 'domestic' : 'abroad'];
+  };
+  S.checkTemplateLabel = function (kind) {
+    return kind === 'domestic' ? '국내여행' : '해외여행';
+  };
 
   S.check = function (trip, view) {
     var items = ((trip.data && trip.data.checklist) || []).slice().sort(function (a, b) {
@@ -34,14 +60,19 @@
         '<span class="pill ' + (items.length && done === items.length ? 'mint' : 'blue') + '">' + pct + '%</span>' +
       '</div>' +
       '<div class="progress"><div class="fill" style="width:' + pct + '%"></div></div>' +
-      (items.length ? '' : '<div class="hintline">기본 준비물 목록을 불러와서 하나씩 체크해 보세요.</div>') +
+      (items.length ? '' : '<div class="hintline">국내·해외 기본 준비물 목록을 불러와서 하나씩 체크해 보세요.</div>') +
     '</div>';
 
     if (!items.length) {
       html += '<div class="empty" style="margin-top:14px">' +
         '<div class="emo">🎒</div><h3>준비물을 챙겨볼까요</h3>' +
-        '<p>기본 목록을 불러오거나, 아래에 직접 적어서 하나씩 체크해 보세요.</p>' +
-        '<div class="btn-row"><button class="btn btn-mint" data-action="load-template">' + UI.icon('sparkle') + '기본 준비물 불러오기</button></div>' +
+        '<p>여행 종류에 맞는 기본 목록을 한 번에 불러오거나, 아래에 직접 적어서 하나씩 체크해 보세요.</p>' +
+        '<div class="btn-row">' +
+          '<button class="btn btn-mint" data-action="load-template" data-kind="domestic">' + UI.icon('sparkle') + '국내여행 준비물</button>' +
+        '</div>' +
+        '<div class="btn-row">' +
+          '<button class="btn btn-soft" data-action="load-template" data-kind="abroad">' + UI.icon('globe') + '해외여행 준비물</button>' +
+        '</div>' +
       '</div>';
     } else {
       html += '<div class="card pad mt12" style="padding:2px 15px">' + items.map(function (it) {
@@ -71,10 +102,14 @@
     '</div>';
 
     if (items.length) {
-      html += '<div class="row" style="gap:8px;margin-top:12px">' +
-        '<button class="btn btn-ghost sm" style="flex:1" data-action="load-template">' + UI.icon('sparkle', 16) + '기본 목록 추가</button>' +
-        '<button class="btn btn-ghost sm" style="flex:1" data-action="clear-done">' + UI.icon('trash', 16) + '완료 항목 지우기</button>' +
-      '</div>';
+      html += '<div class="tiny" style="font-weight:750;margin:14px 2px 6px">기본 목록 불러오기</div>' +
+        '<div class="row" style="gap:8px">' +
+          '<button class="btn btn-ghost sm" style="flex:1" data-action="load-template" data-kind="domestic">' + UI.icon('sparkle', 16) + '국내여행</button>' +
+          '<button class="btn btn-ghost sm" style="flex:1" data-action="load-template" data-kind="abroad">' + UI.icon('globe', 16) + '해외여행</button>' +
+        '</div>' +
+        '<div class="row" style="gap:8px;margin-top:8px">' +
+          '<button class="btn btn-ghost sm" style="flex:1" data-action="clear-done">' + UI.icon('trash', 16) + '완료 항목 지우기</button>' +
+        '</div>';
     }
     html += '</div>';
     return html;

@@ -947,7 +947,7 @@
     ((trip.data && trip.data.schedules) || []).forEach(function (s) { if (s.id === id) item = s; });
     if (id && !item) { UI.toast('일정을 찾을 수 없어요'); return; }
     dlg = {
-      kind: 'schedule', id: id || null, trip: trip, results: null,
+      kind: 'schedule', id: id || null, trip: trip, results: null, item: item,
       pinSource: Core.mapSource((dlg && dlg.pinSource) || 'google').key, pinOpen: false,
       picked: item && (Core.hasGeo(item) || item.placeName || item.address)
         ? {
@@ -976,11 +976,29 @@
       }).join('') + '</select></div>';
     html += '<div class="form-row"><label class="fl">시간 <span style="font-weight:500">(선택)</span></label>' +
       D.timePickHtml(item ? (item.time || '') : autoTime, { auto: !item }) + '</div>';
+    /* v33: 시간 박스 — 소요 시간을 넣으면 끝나는 시각과 다음 일정까지 이동이 빠듯한지 계산한다 */
+    var durVal = item && Number(item.duration) > 0 ? Number(item.duration) : '';
+    html += '<div class="form-row"><label class="fl">소요 시간 <span style="font-weight:500">(선택)</span></label>' +
+      '<div class="inline-add" style="margin-top:0">' +
+        '<input class="input" id="f_dur" type="number" min="0" max="1440" step="15" inputmode="numeric" placeholder="분 단위" value="' + durVal + '">' +
+        '<span class="tiny muted" style="flex:none;align-self:center">분</span>' +
+      '</div>' +
+      '<div class="chips-tiny" style="margin-top:8px">' + [30, 60, 90, 120].map(function (m) {
+        return '<button type="button" class="chip' + (Number(durVal) === m ? ' active' : '') + '" data-action="dur-preset" data-min="' + m + '">' + m + '분</button>';
+      }).join('') + '<button type="button" class="chip" data-action="dur-preset" data-min="0">없음</button></div>' +
+      '<div class="hintline">소요 시간을 넣으면 끝나는 시각을 보여 주고, 다음 일정까지 이동·여유 시간이 모자라면 알려 드려요.</div></div>';
     html += coordBoxHtml(dlg.picked);
     html += '<div class="form-row"><label class="fl">지도에 검색할 장소명 <span style="font-weight:500">(선택)</span></label>' +
       '<input class="input" id="f_place" placeholder="비우면 일정 이름으로 검색해요" maxlength="60" value="' + UI.esc(item ? (item.place || '') : '') + '"></div>';
     html += '<div class="form-row"><label class="fl">메모</label>' +
       '<textarea class="input" id="f_memo" placeholder="예약 시간, 팁, 챙길 것" maxlength="300">' + UI.esc(item ? (item.memo || '') : '') + '</textarea></div>';
+    /* v33: 일정마다 플랜B(대체 장소) 하나 — 비워 두면 저장하지 않는다 */
+    var pbNow = item && Core.planBHas(item.planB) ? item.planB : null;
+    html += '<div class="form-row planb-box"><label class="fl">플랜B <span style="font-weight:500">(선택 · 대체 장소)</span></label>' +
+      '<input class="input" id="f_pb_name" placeholder="예: 비 오면 실내 박물관" maxlength="60" value="' + UI.esc(pbNow ? Core.planBName(pbNow) : '') + '">' +
+      '<input class="input mt8" id="f_pb_addr" placeholder="주소 (선택)" maxlength="120" value="' + UI.esc(pbNow ? (pbNow.address || '') : '') + '">' +
+      '<input class="input mt8" id="f_pb_coord" placeholder="좌표 (선택) · 예: 37.5665, 126.9780" maxlength="120" value="' + UI.esc(pbNow && Core.hasGeo(pbNow) ? Number(pbNow.lat) + ', ' + Number(pbNow.lng) : '') + '">' +
+      '<div class="hintline">이 일정 카드의 <b>플랜B</b> 버튼으로 장소를 검색해 넣고 한 번에 바꿀 수 있어요.</div></div>';
     if (item) {
       html += '<div class="form-row"><label class="fl">다른 날로</label>' +
         '<div class="inline-add" style="margin-top:0">' +
@@ -1172,7 +1190,9 @@
       lat: p ? Number(p.lat) : null,
       lng: p ? Number(p.lng) : null,
       source: p ? (p.source || '') : '',
-      memo: UI.val('f_memo').trim()
+      memo: UI.val('f_memo').trim(),
+      duration: Math.max(0, Math.min(1440, Math.round(Number(UI.val('f_dur')) || 0))),
+      planB: planBOfForm(dlg && dlg.item ? dlg.item.planB : null)
     };
     TL.App.view.day = payload.dayKey;
     var saved = dlg.id ? Store.update(trip.id, 'schedules', dlg.id, payload) : Store.add(trip.id, 'schedules', payload);
@@ -1273,6 +1293,137 @@
     if (!n) { UI.toast('정렬할 일정이 없어요'); return; }
     var after = Core.sortedSchedules(trip.data, day).map(function (s) { return s.id; }).join(',');
     UI.toast(before === after ? '이미 시간순으로 정렬되어 있어요' : n + '개 일정을 시간순으로 정렬했어요');
+  };
+
+  /* v33: 일정 시트의 플랜B 입력값 → 저장할 플랜B (이름·좌표가 모두 없으면 null) */
+  function planBOfForm(prev) {
+    var name = UI.val('f_pb_name').trim();
+    var addr = UI.val('f_pb_addr').trim();
+    var coord = Core.parseCoords(UI.val('f_pb_coord'));
+    var old = prev && typeof prev === 'object' ? prev : null;
+    if (!name && !coord) return null;
+    var lat = coord && Core.validLatLng(coord.lat, coord.lng) ? Number(coord.lat) : (old && Core.hasGeo(old) ? Number(old.lat) : null);
+    var lng = coord && Core.validLatLng(coord.lat, coord.lng) ? Number(coord.lng) : (old && Core.hasGeo(old) ? Number(old.lng) : null);
+    return {
+      title: name, place: name, placeName: name,
+      address: addr, placeUrl: old ? (old.placeUrl || '') : '',
+      lat: lat, lng: lng,
+      source: coord ? (coord.source || 'map') : (old ? (old.source || '') : '')
+    };
+  }
+
+  /* v33: 소요 시간 빠른 선택 */
+  A['dur-preset'] = function (el) {
+    var m = Number(el.getAttribute('data-min'));
+    var input = document.getElementById('f_dur');
+    if (!input) return;
+    input.value = m > 0 ? String(m) : '';
+    UI.$$('[data-action="dur-preset"]').forEach(function (b) {
+      b.classList.toggle('active', Number(b.getAttribute('data-min')) === (m > 0 ? m : 0));
+    });
+  };
+
+  /** v33: 일정 카드의 플랜B — 장소를 검색해 대체 장소를 정하고, 한 번에 맞바꾼다 */
+  D.planB = function (trip, id) {
+    var item = null;
+    ((trip.data && trip.data.schedules) || []).forEach(function (s) { if (s.id === id) item = s; });
+    if (!item) { UI.toast('일정을 찾을 수 없어요'); return; }
+    var pb = Core.planBHas(item.planB) ? item.planB : null;
+    dlg = { kind: 'planb', id: id, trip: trip, results: null, picked: pb && Core.hasGeo(pb) ? { name: Core.planBName(pb), address: pb.address || '', lat: pb.lat, lng: pb.lng, url: pb.placeUrl || '', source: pb.source || '' } : null };
+    D.trip = trip;
+    var html = '';
+    html += '<div class="note">지금 일정은 <b>' + UI.esc(item.title) + '</b> (' + UI.esc(item.time || '시간 미정') + ')예요.<br>' +
+      '대체 장소를 정해 두면 카드에서 버튼 한 번으로 메인 장소와 맞바꿀 수 있어요.</div>';
+    html += '<div class="form-row mt12"><label class="fl">대체 장소 검색</label>' +
+      '<div class="inline-add" style="margin-top:0">' +
+        '<input class="input" id="pb_q" placeholder="예: 우메다 공중정원" maxlength="60" autocomplete="off">' +
+        '<button class="btn btn-soft" style="width:auto;height:44px;padding:0 14px;flex:none" data-action="pb-search">검색</button>' +
+      '</div><div id="pb-results" class="pl-results"></div></div>';
+    html += '<div class="form-row"><label class="fl">이름</label>' +
+      '<input class="input" id="f_pb_name" placeholder="대체 장소 이름" maxlength="60" value="' + UI.esc(pb ? Core.planBName(pb) : '') + '"></div>';
+    html += '<div class="form-row"><label class="fl">주소</label>' +
+      '<input class="input" id="f_pb_addr" placeholder="주소 (선택)" maxlength="120" value="' + UI.esc(pb ? (pb.address || '') : '') + '"></div>';
+    html += '<div class="form-row"><label class="fl">좌표 <span style="font-weight:500">(선택)</span></label>' +
+      '<input class="input" id="f_pb_coord" placeholder="예: 34.7055, 135.4903" maxlength="120" value="' + UI.esc(pb && Core.hasGeo(pb) ? Number(pb.lat) + ', ' + Number(pb.lng) : '') + '"></div>';
+    html += '<div class="sheet-foot">' +
+      '<button class="btn btn-ghost" data-action="close-modal">닫기</button>' +
+      (pb ? '<button class="btn btn-soft" data-action="pb-swap-now">지금 바로 교체</button>' : '') +
+      '<button class="btn btn-primary" data-action="pb-save">플랜B 저장</button></div>';
+    open(html, '플랜B · 대체 장소');
+  };
+
+  A['plan-b'] = function (el) {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    if (!UI.requireLogin('로그인하면 플랜B를 정할 수 있어요')) return;
+    D.planB(trip, el.getAttribute('data-id'));
+  };
+  A['pb-search'] = function () {
+    var q = UI.val('pb_q').trim();
+    var box = document.getElementById('pb-results');
+    if (!q) { UI.toast('장소 이름을 입력해 주세요'); return; }
+    if (!TL.Places) { UI.toast('장소 검색을 쓸 수 없어요'); return; }
+    if (box) box.innerHTML = '<div class="pl-loading">검색 중…</div>';
+    TL.Places.search(q).then(function (out) {
+      if (!box) return;
+      if (!out.results.length) { box.innerHTML = '<div class="hintline">' + UI.esc(out.note || '결과가 없어요') + '</div>'; return; }
+      dlg.results = out.results;
+      box.innerHTML = (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
+        out.results.map(function (r, i) {
+          return '<button type="button" class="pl-row" data-action="pb-pick" data-idx="' + i + '">' +
+            '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address) + '</small></span></button>';
+        }).join('');
+    }).catch(function (e) {
+      if (box) box.innerHTML = '<div class="hintline">' + UI.esc((e && e.message) || '검색에 실패했어요') + '</div>';
+    });
+  };
+  A['pb-pick'] = function (el) {
+    var r = (dlg.results || [])[Number(el.getAttribute('data-idx'))];
+    if (!r) return;
+    dlg.picked = { name: r.name, address: r.address, lat: r.lat, lng: r.lng, url: r.url, source: r.source };
+    var n = document.getElementById('f_pb_name'); if (n) n.value = r.name || '';
+    var a = document.getElementById('f_pb_addr'); if (a) a.value = r.address || '';
+    var c = document.getElementById('f_pb_coord'); if (c && Core.hasGeo(r)) c.value = Number(r.lat) + ', ' + Number(r.lng);
+    UI.$$('.pl-row').forEach(function (b) { b.classList.remove('active'); });
+    el.classList.add('active');
+    UI.toast(r.name + ' 선택');
+  };
+  /** 플랜B 시트의 입력값 → 저장할 객체 (이름·좌표가 모두 없으면 null) */
+  function pbFromSheet() {
+    var name = UI.val('f_pb_name').trim();
+    var coord = Core.parseCoords(UI.val('f_pb_coord'));
+    var okCoord = coord && Core.validLatLng(coord.lat, coord.lng);
+    var lat = okCoord ? Number(coord.lat) : (dlg && dlg.picked ? Number(dlg.picked.lat) : null);
+    var lng = okCoord ? Number(coord.lng) : (dlg && dlg.picked ? Number(dlg.picked.lng) : null);
+    if (!Core.validLatLng(lat, lng)) { lat = null; lng = null; }
+    var nm = name || (dlg && dlg.picked && dlg.picked.name) || '';
+    if (!nm && lat == null) return null;
+    return {
+      title: nm, place: nm, placeName: nm,
+      address: UI.val('f_pb_addr').trim() || ((dlg && dlg.picked && dlg.picked.address) || ''),
+      placeUrl: (dlg && dlg.picked && dlg.picked.url) || '',
+      lat: lat, lng: lng,
+      source: okCoord ? (coord.source || 'map') : ((dlg && dlg.picked && dlg.picked.source) || '')
+    };
+  }
+  A['pb-save'] = function () {
+    var trip = tripOf() || TL.App.currentTrip();
+    if (!trip || !dlg || !dlg.id) return;
+    var planB = pbFromSheet();
+    if (!planB) { UI.toast('대체 장소 이름이나 좌표를 넣어 주세요'); return; }
+    Store.update(trip.id, 'schedules', dlg.id, { planB: planB });
+    UI.close();
+    UI.toast('플랜B를 저장했어요 · 카드에서 교체할 수 있어요');
+  };
+  /** v33: 저장된 플랜B로 지금 바로 맞바꾸기 */
+  A['pb-swap-now'] = function () {
+    var trip = tripOf() || TL.App.currentTrip();
+    if (!trip || !dlg || !dlg.id) return;
+    var planB = pbFromSheet();
+    if (planB) Store.update(trip.id, 'schedules', dlg.id, { planB: planB });
+    var saved = Store.swapPlanB(trip.id, dlg.id);
+    UI.close();
+    UI.toast(saved ? '플랜B로 바꿨어요 · 이전 장소는 플랜B에 두었어요' : '바꿀 플랜B가 없어요', 2600);
   };
 
   /* ============================================================== 지출 */
@@ -1800,19 +1951,25 @@
     Store.remove(trip.id, 'checklist', dlg.id);
     UI.close();
   };
-  A['load-template'] = function () {
+  /** v33: 국내여행/해외여행 기본 준비물을 한 번에 불러온다 (이미 있는 항목은 중복 추가하지 않는다) */
+  A['load-template'] = function (el) {
     var trip = TL.App.currentTrip();
     if (!trip) return;
+    var kind = el && el.getAttribute && el.getAttribute('data-kind') === 'domestic' ? 'domestic' : 'abroad';
+    var list = (TL.Screens.checkTemplateOf ? TL.Screens.checkTemplateOf(kind) : TL.Screens.DEFAULT_CHECKLIST) || [];
     var have = {};
-    (trip.data.checklist || []).forEach(function (i) { have[i.text] = 1; });
+    (trip.data.checklist || []).forEach(function (i) { have[String(i.text || '').trim().toLowerCase()] = 1; });
     var n = (trip.data.checklist || []).length;
     var added = 0;
-    TL.Screens.DEFAULT_CHECKLIST.forEach(function (text, i) {
-      if (have[text]) return;
+    list.forEach(function (text) {
+      var k = String(text).trim().toLowerCase();
+      if (!k || have[k]) return;
+      have[k] = 1;
       Store.add(trip.id, 'checklist', { text: text, done: false, assigneeId: '', order: n + added });
       added++;
     });
-    UI.toast(added ? added + '개 준비물을 추가했어요' : '이미 다 있어요');
+    var label = TL.Screens.checkTemplateLabel ? TL.Screens.checkTemplateLabel(kind) : '기본';
+    UI.toast(added ? label + ' 준비물 ' + added + '개를 추가했어요' : label + ' 준비물은 이미 다 있어요');
   };
   A['clear-done'] = function () {
     var trip = TL.App.currentTrip();
@@ -1822,6 +1979,50 @@
     if (!confirm('완료한 ' + done.length + '개 항목을 지울까요?')) return;
     done.forEach(function (i) { Store.remove(trip.id, 'checklist', i.id); });
     UI.toast('정리했어요');
+  };
+
+  /* ------------------------------------------------- v33: 목표 예산 시트 */
+  D.budget = function (trip) {
+    var b = Core.budgetStatus(trip, trip.data);
+    dlg = { kind: 'budget', trip: trip };
+    D.trip = trip;
+    var html = '<div class="note">목표 금액을 넣으면 지금까지의 지출과 비교해 진행률을 보여 주고, 80%·100%에 닿으면 가계부 위에 알려 드려요.</div>' +
+      '<div class="form-row mt12"><label class="fl">목표 예산 (원)</label>' +
+        '<input class="input" id="f_budget" type="number" min="0" step="10000" inputmode="numeric" placeholder="예: 1500000" value="' + (b.budget || '') + '">' +
+        '<div class="chips-tiny" style="margin-top:8px">' + [300000, 500000, 1000000, 2000000].map(function (v) {
+          return '<button type="button" class="chip" data-action="budget-preset" data-v="' + v + '">' + Core.fmt(v / 10000) + '만원</button>';
+        }).join('') + '</div>' +
+        '<div class="hintline">지금까지 총지출은 ' + Core.won(b.spent) + '이에요.</div></div>' +
+      '<div class="sheet-foot">' +
+        (b.budget ? '<button class="btn btn-ghost" data-action="clear-budget">목표 지우기</button>' : '') +
+        '<button class="btn btn-primary" data-action="save-budget">저장</button></div>';
+    open(html, '목표 예산');
+  };
+  A['set-budget'] = function () {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    if (!UI.requireLogin('로그인하면 목표 예산을 정할 수 있어요')) return;
+    D.budget(trip);
+  };
+  A['budget-preset'] = function (el) {
+    var v = Number(el.getAttribute('data-v'));
+    var input = document.getElementById('f_budget');
+    if (input && v > 0) input.value = String(v);
+  };
+  A['save-budget'] = function () {
+    var trip = tripOf() || TL.App.currentTrip();
+    if (!trip) return;
+    var v = Math.max(0, Math.round(Number(String(UI.val('f_budget')).replace(/[^\d]/g, '')) || 0));
+    Store.updateTrip(trip.id, { budgetKRW: v });
+    UI.close();
+    UI.toast(v ? '목표 예산을 ' + Core.won(v) + '으로 정했어요' : '목표 예산을 지웠어요');
+  };
+  A['clear-budget'] = function () {
+    var trip = tripOf() || TL.App.currentTrip();
+    if (!trip) return;
+    Store.updateTrip(trip.id, { budgetKRW: 0 });
+    UI.close();
+    UI.toast('목표 예산을 지웠어요');
   };
 
   /* ============================================================== 계정 */

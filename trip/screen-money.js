@@ -29,6 +29,9 @@
       '<div class="hintline" style="margin-top:8px">1인 평균은 <b>정산 대상</b> 금액을 일행 수로 나눈 값이에요 · 나만 보기는 빠져요. 정산 복사 문구도 같은 기준이에요.</div>' +
     '</div>';
 
+    /* ---- v33: 목표 예산 + 진행률·초과 경고 */
+    html += S.budgetCard(trip, Core.budgetStatus(trip, data));
+
     /* ---- v22: 실시간 환율 (새로고침 + 마지막 갱신 시각) */
     var fc = Store.rateCache();
     var stampAt = Number(fc.fetchedAt) || (trip.ratesUpdatedAt ? Date.parse(trip.ratesUpdatedAt) || 0 : 0);
@@ -196,6 +199,37 @@
 
     html += '</div>';
     return html;
+  };
+
+  /* ------------------------------------------------- v33: 목표 예산 카드 */
+  S.budgetCard = function (trip, b) {
+    b = b || Core.budgetStatus(trip, trip.data);
+    if (!b.budget) {
+      return '<div class="card pad mt12 budget-card">' +
+        '<div class="section-title"><h2>목표 예산</h2><span class="hint">아직 정하지 않았어요</span></div>' +
+        '<div class="hintline">목표 금액을 넣으면 지출이 80%·100%에 닿을 때 바로 알려 드려요.</div>' +
+        '<button class="btn btn-soft sm mt8" data-action="set-budget">' + UI.icon('wallet', 15) + '목표 예산 정하기</button>' +
+      '</div>';
+    }
+    var tone = b.state === 'over' ? 'red' : (b.state === 'warn' ? 'amber' : 'ok');
+    var barW = Math.max(0, Math.min(100, b.pct));
+    var right = b.state === 'over'
+      ? '<span class="bud-pill red">목표보다 ' + Core.won(b.over) + ' 초과</span>'
+      : b.state === 'warn'
+        ? '<span class="bud-pill amber">목표의 ' + b.pct + '% · 남은 ' + Core.won(Math.max(0, b.remaining)) + '</span>'
+        : '<span class="bud-pill ok">남은 ' + Core.won(Math.max(0, b.remaining)) + '</span>';
+    return '<div class="card pad mt12 budget-card ' + tone + '">' +
+      '<div class="section-title"><h2>목표 예산</h2>' +
+        '<span class="row gap6"><span class="hint">' + b.pct + '% 사용</span>' +
+        '<button class="btn xs btn-ghost" data-action="set-budget">수정</button></span></div>' +
+      '<div class="bud-top"><b>' + Core.fmt(b.spent) + '원</b><span class="muted"> / ' + Core.fmt(b.budget) + '원</span>' + right + '</div>' +
+      '<div class="progress bud-bar"><div class="fill ' + tone + '" style="width:' + barW + '%"></div></div>' +
+      (b.state === 'over'
+        ? '<div class="hintline red">목표를 ' + Core.won(b.over) + ' 넘었어요. 남은 지출을 줄이거나 목표를 다시 정해 보세요.</div>'
+        : b.state === 'warn'
+          ? '<div class="hintline amber">목표의 ' + b.pct + '%를 써서 ' + Core.won(Math.max(0, b.remaining)) + ' 남았어요.</div>'
+          : '<div class="hintline">목표까지 ' + Core.won(Math.max(0, b.remaining)) + ' 남았어요.</div>') +
+    '</div>';
   };
 
   S.expRow = function (trip, e) {
