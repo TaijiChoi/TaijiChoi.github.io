@@ -607,6 +607,14 @@
           // v29: 방장 정리가 끝난 뒤 목록을 DB와 한 번 더 맞춘다 (올리기·정리)
           try { if (TL.Account && TL.Account.syncSoon) TL.Account.syncSoon(700); } catch (e) {}
           if (pendingCode) { var c = pendingCode; pendingCode = ''; tryJoin(c); }
+          /* v34: 새로고침으로 여행 URL을 열었을 때 로그인 계정이 복원되기 전에 연결을 시도해
+             '로그인이 필요해요'로 끊겼을 수 있다 — 로그인되면 그 여행에 다시 붙는다 */
+          try {
+            var curTrip = App.currentTrip();
+            if (curTrip && curTrip.remoteCode && !Store.status().connected) {
+              Store.openRemote(curTrip.id).catch(function () {});
+            }
+          } catch (e) {}
         });
       }
     } catch (e) { console.warn('[triplog] auth', e); }
