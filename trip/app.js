@@ -582,7 +582,17 @@
     Store.setOnline(navigator.onLine !== false);
     // 계정 로그인: Firebase 설정이 있을 때만 조용히 시작한다
     try {
-      if (TL.Auth) TL.Auth.init();
+      if (TL.Auth) {
+        /* v34: 리다이렉트 로그인에서 돌아왔는데 결과가 비어 있으면(인앱 브라우저·스토리지 차단)
+           조용히 넘기지 않고 이유를 알린다 */
+        var initP = TL.Auth.init();
+        if (initP && initP.then) {
+          initP.then(function () {
+            var err = TL.Auth.lastError && TL.Auth.lastError();
+            if (err && err.code === 'auth/redirect-empty') UI.toast(err.message, 5200);
+          }).catch(function () {});
+        }
+      }
       if (TL.Account) {
         TL.Account.init();
         TL.Account.onChange(function () { render(); });

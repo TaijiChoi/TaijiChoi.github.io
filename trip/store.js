@@ -1361,6 +1361,54 @@
   }
   Store.withTimeout = withTimeout;
 
+  /* --------------------------------------------- v34: 로그인 직후 권한 경합 보정
+     팝업·리다이렉트 로그인 직후에는 Firestore에 인증 토큰이 붙기 전에 첫 쓰기·구독이 나가
+     규칙이 'Missing or insufficient permissions'(permission-denied)로 막는 일이 있다.
+     그 증상: 새 여행을 만들면 오류가 뜨고 방이 '오프라인 캐시 · 동기화 대기'로 멈췄다가 몇 분 뒤 풀린다.
+     · authGate(): 토큰이 준비될 때까지 기다린다 (Auth.tokenReady)
+     · authRetry(): 로그인한 상태의 permission-denied만 짧게 기다렸다 다시 보낸다 (진짜 권한 거절은 그대로) */
+  var AUTH_RETRY_DELAYS = [300, 900, 2000];
+  /* 테스트에서 지연 없이 재시도를 돌리기 위해 갈아끼울 수 있게 둔다 */
+  var retryTimer = function (fn, ms) {
+    try { return setTimeout(fn, ms); } catch (e) { fn(); }
+  };
+  function delay(ms) {
+    return new Promise(function (resolve) { retryTimer(resolve, ms); });
+  }
+  Store.testSetRetryTimer = function (fn) {
+    retryTimer = (typeof fn === 'function') ? fn : function (cb, ms) { try { return setTimeout(cb, ms); } catch (e) { cb(); } };
+  };
+  function authGate() {
+    try {
+      if (TL.Auth && TL.Auth.tokenReady) return Promise.resolve(TL.Auth.tokenReady()).then(function (v) { return !!v; }, function () { return false; });
+    } catch (e) {}
+    return Promise.resolve(false);
+  }
+  Store.authGate = authGate;
+  function authRetry(fn) {
+    var attempt = 0;
+    function run() {
+      var out;
+      /* 첫 시도는 그 자리에서 바로 보낸다 (테스트·동기 경로도 그대로 동작하게) */
+      try { out = fn(); } catch (e) { out = Promise.reject(e); }
+      return Promise.resolve(out).catch(function (e) {
+        if (attempt >= AUTH_RETRY_DELAYS.length) throw e;
+        if (errCodeOf(e) !== 'denied' || !Store.signedIn()) throw e;
+        var wait = AUTH_RETRY_DELAYS[attempt++];
+        return authGate().then(function () { return delay(wait); }).then(run);
+      });
+    }
+    return run();
+  }
+  Store.authRetry = authRetry;
+  Store.authRetryDelays = AUTH_RETRY_DELAYS.slice();
+  /** 로그인 직후 권한 경합이 의심되는가 — 이때만 구독을 한 번 더 시도한다 */
+  function authRaceLikely() {
+    if (!Store.signedIn()) return false;
+    try { if (TL.Auth && TL.Auth.justSignedIn) return TL.Auth.justSignedIn(20000); } catch (e) {}
+    return false;
+  }
+
   function loadFb(cfgOverride) {
     var cfg = cfgOf(cfgOverride);
     if (!cfg) throw new Error('Firebase 설정이 없습니다. 설정에서 먼저 입력해 주세요.');
@@ -1441,8 +1489,10 @@
   function leaveClaim(fsMod, invite, uid) {
     var code = normalizeCode(invite);
     if (!code || !uid) return Promise.resolve(false);
-    return withTimeout(fsMod.setDoc(fsMod.doc.apply(null, [db].concat(claimPath(code, uid))),
-      { uid: String(uid), code: code, at: new Date().toISOString() }, { merge: true }), 10000, 'claim-timeout')
+    return withTimeout(authRetry(function () {
+      return fsMod.setDoc(fsMod.doc.apply(null, [db].concat(claimPath(code, uid))),
+        { uid: String(uid), code: code, at: new Date().toISOString() }, { merge: true });
+    }), 10000, 'claim-timeout')
       .then(function () { return true; }, function (e) { reportError(e); return false; });
   }
   /** 다 쓴 초대 표시를 지운다 (일행 명단에 올랐으니 필요 없다 · 방장은 일행을 뺄 때도 지운다) */
@@ -1503,10 +1553,13 @@
         var before = (Array.isArray(trip.memberUids) ? trip.memberUids : []).map(String).filter(Boolean);
         if (before.indexOf(uid) >= 0) return true;                     // 그 사이 다른 기기가 명단에 올려 두었다
         var next = before.concat([uid]);
-        var write = (typeof fsMod.updateDoc === 'function')
-          ? fsMod.updateDoc(ref, { memberUids: next })
-          : fsMod.setDoc(ref, { memberUids: next }, { merge: true });
-        return withTimeout(write, 12000, 'membership-timeout').then(function () {
+        /* v34: 로그인 직후 토큰 반영 전 거절은 짧게 기다렸다 다시 보낸다 */
+        var write = withTimeout(authRetry(function () {
+          return (typeof fsMod.updateDoc === 'function')
+            ? fsMod.updateDoc(ref, { memberUids: next })
+            : fsMod.setDoc(ref, { memberUids: next }, { merge: true });
+        }), 12000, 'membership-timeout');
+        return write.then(function () {
           trip.memberUids = next;
           save();
           return true;
@@ -1565,7 +1618,7 @@
           if (err) reject(err); else resolve({ code: code });
         }
 
-        conn.unsubs.push(fsMod.onSnapshot(metaRef, function (snap) {
+        function onMetaSnap(snap) {
           /* 방 문서가 없거나 폭파 표시(deleted)면 열지 않는다.
              초대 코드로 새 문서를 만들지도, 기기에 남은 사본을 살리지도 않는다. */
           var exists = snap.exists();
@@ -1683,11 +1736,26 @@
             tlStateError('denied');
             roomDenied(code, trip.id);
           });
-        }, function (e) {
+        }
+        /** 방 문서 리스너 오류. v34: 로그인 직후 토큰 반영 전의 거절이면 한 번만 다시 연결한다 */
+        function onMetaErr(e) {
           reportError(e);
           /* v32: 권한 거절은 '없는 방'과 다르다. 폭파 기록이 있으면 폭파된 방으로 처리한다 */
           var d = errCodeOf(e);
           if (d === 'denied') {
+            if (!opts.authRetried && authRaceLikely()) {
+              closeConn();
+              authGate().then(function () { return delay(700); }).then(function () {
+                if (!Store.trip(trip.id)) {
+                  var nf = new Error(GONE_MESSAGE);
+                  nf.code = 'notfound';
+                  done(nf);
+                  return null;
+                }
+                return Store.connect(trip.id, { code: code, invite: opts.invite, create: !!opts.create, authRetried: true });
+              }).then(function () { done(); }, function (e2) { done(e2); });
+              return;
+            }
             closeConn();
             if (grave && grave.found) {
               var g = new Error(GONE_MESSAGE);
@@ -1702,7 +1770,13 @@
             return;
           }
           done(new Error(e && (e.code || e.message) ? (e.code || e.message) : '연결할 수 없습니다'));
-        }));
+        }
+        function listenMeta() {
+          if (!conn || conn.code !== code) return;
+          conn.unsubs.push(fsMod.onSnapshot(metaRef, onMetaSnap, onMetaErr));
+        }
+        // 방을 새로 만드는 경우에는 쓰기가 끝난 뒤에 구독한다 (아래 createRoom)
+        if (!opts.create) listenMeta();
 
         if (opts.create) {
           // 방을 처음 만들 때 방장 기록이 비어 있으면 지금 로그인한 계정을 방장으로 남긴다
@@ -1716,14 +1790,33 @@
           var payload = metaPayload(trip);
           payload.createdAt = new Date().toISOString();
           payload.version = 1;
-          fsMod.setDoc(metaRef, payload).catch(reportError);
-          // 방을 만든 쪽은 방금 전체 문서를 썼으므로 바로 메타 쓰기를 허용한다
-          if (conn) conn.metaReady = true;
-          COLLS.forEach(function (coll) {
-            (trip.data[coll] || []).forEach(function (item) {
-              fsMod.setDoc(fsMod.doc(db, 'trips', code, coll, item.id), stripId(item)).catch(reportError);
+          /* v34: 첫 쓰기가 토큰 반영 전에 거절되면 방이 '동기화 대기'로 멈췄다.
+             방 문서 쓰기를 재시도로 끝낸 뒤에야 구독을 시작한다 (죽은 리스너가 남지 않게) */
+          setTimeout(function () { done(); }, 12000);   // 응답이 없어도 화면이 멈추지 않게
+          authRetry(function () { return fsMod.setDoc(metaRef, payload); }).then(function () {
+            if (conn) conn.metaReady = true;
+            listenMeta();
+            var ups = COLLS.map(function (coll) {
+              return Promise.all((trip.data[coll] || []).map(function (item) {
+                return authRetry(function () {
+                  return fsMod.setDoc(fsMod.doc(db, 'trips', code, coll, item.id), stripId(item));
+                }).catch(reportError);
+              }));
             });
+            return Promise.all(ups);
+          }).then(function () {
+            if (!conn || conn.code !== code) { done(); return; }
+            flushWrites(trip);
+            if (Core.isRuleMember(trip, currentUser())) beginItems();
+            notify();
+            done();
+          }, function (e) {
+            var d = errCodeOf(e);
+            if (d === 'denied') tlStateError('denied');
+            reportError(e);
+            done(d === 'denied' ? Object.assign(new Error(DENIED_MESSAGE), { code: 'denied' }) : e);
           });
+          return;   // 나머지(구독·완료)는 위 체인에서 처리한다
         }
 
         // v29: 오프라인에서 고쳐 둔 항목을 구독 전에 먼저 올린다 (첫 스냅샷이 지운 것처럼 보이지 않게)
@@ -1731,35 +1824,43 @@
         function beginItems() {
           if (itemsStarted || !conn || conn.code !== code) return;   // 그 사이 연결이 닫혔으면 시작하지 않는다
           itemsStarted = true;
-          COLLS.forEach(function (coll) {
-            var colRef = fsMod.collection(db, 'trips', code, coll);
-            conn.unsubs.push(fsMod.onSnapshot(colRef, function (snap) {
-              if (snap.metadata && snap.metadata.fromCache) Store.setFromCache(true);
-              if (conn && conn.code === code && !(snap.metadata && snap.metadata.fromCache) && conn.serverReady) {
-                conn.serverReady[coll] = true;
-              }
-              // 서버 기준으로 통째로 교체한다 — 로컬에 남은 예전 항목은 사라지고, 지운 기록이 있는 id는 빼낸다
-              trip.data[coll] = snap.docs.map(function (d) {
-                var v = d.data() || {};
-                v.id = d.id;
-                return v;
-              }).filter(function (v) { return !Store.isDeleted(trip, coll, v.id); });
-              // 첫 스냅샷 전에는 일괄 재업로드(순서 정리·기간 축소)를 하지 않는다
-              if (trip.hydrating) trip.hydrating = false;
-              notify();
-            }, function (e) {
-              reportError(e);
-              // v32: 일행에서 빠졌거나 규칙에 막혔다 — 화면에 이유를 남기고 홈으로 돌려보낸다
-              if (errCodeOf(e) === 'denied' && conn && conn.code === code) {
-                tlStateError('denied');
-                roomDenied(code, trip.id);
-              }
-            }));
-          });
+          COLLS.forEach(function (coll) { listenColl(coll, false); });
           // 연결되면 밀려 있던 삭제를 Firestore에 반영한다
           flushDeletes(trip);
           trip.remote = true;
           notify();
+        }
+        /** 하위 문서 구독. v34: 로그인 직후 토큰 반영 전의 거절이면 한 번만 다시 구독한다 */
+        function listenColl(coll, retried) {
+          if (!conn || conn.code !== code) return;
+          var colRef = fsMod.collection(db, 'trips', code, coll);
+          conn.unsubs.push(fsMod.onSnapshot(colRef, function (snap) {
+            if (snap.metadata && snap.metadata.fromCache) Store.setFromCache(true);
+            if (conn && conn.code === code && !(snap.metadata && snap.metadata.fromCache) && conn.serverReady) {
+              conn.serverReady[coll] = true;
+            }
+            // 서버 기준으로 통째로 교체한다 — 로컬에 남은 예전 항목은 사라지고, 지운 기록이 있는 id는 빼낸다
+            trip.data[coll] = snap.docs.map(function (d) {
+              var v = d.data() || {};
+              v.id = d.id;
+              return v;
+            }).filter(function (v) { return !Store.isDeleted(trip, coll, v.id); });
+            // 첫 스냅샷 전에는 일괄 재업로드(순서 정리·기간 축소)를 하지 않는다
+            if (trip.hydrating) trip.hydrating = false;
+            notify();
+          }, function (e) {
+            reportError(e);
+            if (!conn || conn.code !== code) return;
+            if (errCodeOf(e) === 'denied') {
+              if (!retried && authRaceLikely()) {
+                authGate().then(function () { return delay(700); }).then(function () { listenColl(coll, true); });
+                return;
+              }
+              // v32: 일행에서 빠졌거나 규칙에 막혔다 — 화면에 이유를 남기고 홈으로 돌려보낸다
+              tlStateError('denied');
+              roomDenied(code, trip.id);
+            }
+          }));
         }
         // 내가 이미 일행(방장 포함)이면 곧바로 구독한다 — 초대받아 처음 들어온 경우는 위 스냅샷 처리에서 명단에 올린 뒤
         if (Core.isRuleMember(trip, currentUser())) beginItems();
@@ -1832,14 +1933,15 @@
     /* mustExist: 방 문서가 살아 있을 때만 고친다(updateDoc)
        — 보던 기기의 늦은 메타 쓰기가 폭파된 방 문서를 되살리는 일을 막는다 */
     if (opts && opts.mustExist && fs && typeof fs.updateDoc === 'function') {
-      fs.updateDoc(ref, data).catch(function (e) {
+      /* v34: 로그인 직후 토큰 반영 전 쓰기는 permission-denied로 떨어진다 — 짧게 기다렸다 다시 보낸다 */
+      authRetry(function () { return fs.updateDoc(ref, data); }).catch(function (e) {
         var msg = String((e && (e.code || e.message)) || '');
         if (/not-?found|no document/i.test(msg)) return;   // 이미 사라진 방 — 조용히 무시
         reportError(e);
       });
       return true;
     }
-    fs.setDoc(ref, data, { merge: true }).catch(reportError);
+    authRetry(function () { return fs.setDoc(ref, data, { merge: true }); }).catch(reportError);
     return true;
   }
   /** 문서 삭제. 지금 Firestore가 준비되지 않았으면 false(→ 호출한 쪽이 pendingDeletes에 쌓는다) */  function remoteDelete(trip, path) {
@@ -1886,7 +1988,7 @@
         try { ref = fs.doc(db, 'trips', trip.remoteCode, it.coll, String(it.id)); } catch (e) { ref = null; }
         if (!ref) return;
         n++;
-        fs.setDoc(ref, it.data || {}).then(function () { delete q[k]; }, function (e) { reportError(e); });
+        authRetry(function () { return fs.setDoc(ref, it.data || {}); }).then(function () { delete q[k]; }, function (e) { reportError(e); });
       });
     }
     if (trip.metaDirty) {

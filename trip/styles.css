@@ -984,6 +984,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .bud-pill.amber{background:#FFF6E5;color:#A9701A}
 .bud-pill.red{background:#FEF2F2;color:#C0392B}
 .bud-bar{margin-top:9px}
+.bud-scope{margin-top:5px;font-size:10.5px;font-weight:800;color:var(--sub-2);letter-spacing:.1px}
 .bud-bar .fill.ok{background:linear-gradient(90deg,var(--mint),#37D9C4)}
 .bud-bar .fill.amber{background:linear-gradient(90deg,#F5B33C,#F59E0B)}
 .bud-bar .fill.red{background:linear-gradient(90deg,#EF6A5E,#DC3B2F)}

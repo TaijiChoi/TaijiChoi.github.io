@@ -1490,19 +1490,32 @@
   };
   /**
    * 예산 진행률. state: 'none'(목표 없음) · 'ok' · 'warn'(80% 이상) · 'over'(초과)
-   * spent는 총지출(원화 환산, 나만 보기 포함)이다.
+   * v34: spent는 **공동 지출(정산 포함)** 만 센다 — '나만 보기(정산제외)' 개인 지출은
+   *       함께 나누는 목표 예산에서 빼야 진행률이 실제 부담과 맞는다.
+   *       personal·total은 화면에서 "나만 보기 N원은 빼고 셉니다"를 보여 주려고 함께 돌려준다.
    */
   Core.budgetStatus = function (trip, data) {
     var budget = Core.budgetOf(trip);
     var t = Core.totals(trip, data || (trip && trip.data));
-    var spent = t.total;
-    if (!budget) return { budget: 0, spent: spent, pct: 0, remaining: 0, over: 0, state: 'none' };
+    var spent = t.shared;
+    var rest = { personal: t.personal, total: t.total };
+    if (!budget) {
+      return { budget: 0, spent: spent, pct: 0, remaining: 0, over: 0, state: 'none',
+        personal: rest.personal, total: rest.total };
+    }
     var pct = Math.round((spent / budget) * 100);
     var state = spent > budget ? 'over' : (pct >= 80 ? 'warn' : 'ok');
     return {
       budget: budget, spent: spent, pct: pct,
-      remaining: budget - spent, over: Math.max(0, spent - budget), state: state
+      remaining: budget - spent, over: Math.max(0, spent - budget), state: state,
+      personal: rest.personal, total: rest.total
     };
+  };
+  /** v34: 예산 카드 아래에 붙는 '공동 지출 기준' 설명 한 줄 */
+  Core.budgetScopeText = function (b) {
+    var me = Number(b && b.personal) || 0;
+    if (me > 0) return '공동 지출(정산 포함) 기준이에요 · 나만 보기 ' + Core.won(me) + '은(는) 빼고 셉니다.';
+    return '공동 지출(정산 포함) 기준이에요 · 나만 보기 지출은 예산에 넣지 않아요.';
   };
 
   /* ------------------------------------------------ D-day · 취소 마감일 */

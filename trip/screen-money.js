@@ -207,7 +207,7 @@
     if (!b.budget) {
       return '<div class="card pad mt12 budget-card">' +
         '<div class="section-title"><h2>목표 예산</h2><span class="hint">아직 정하지 않았어요</span></div>' +
-        '<div class="hintline">목표 금액을 넣으면 지출이 80%·100%에 닿을 때 바로 알려 드려요.</div>' +
+        '<div class="hintline">목표 금액을 넣으면 <b>공동 지출</b>이 80%·100%에 닿을 때 바로 알려 드려요.</div>' +
         '<button class="btn btn-soft sm mt8" data-action="set-budget">' + UI.icon('wallet', 15) + '목표 예산 정하기</button>' +
       '</div>';
     }
@@ -223,12 +223,14 @@
         '<span class="row gap6"><span class="hint">' + b.pct + '% 사용</span>' +
         '<button class="btn xs btn-ghost" data-action="set-budget">수정</button></span></div>' +
       '<div class="bud-top"><b>' + Core.fmt(b.spent) + '원</b><span class="muted"> / ' + Core.fmt(b.budget) + '원</span>' + right + '</div>' +
+      '<div class="bud-scope">공동 지출 기준</div>' +
       '<div class="progress bud-bar"><div class="fill ' + tone + '" style="width:' + barW + '%"></div></div>' +
       (b.state === 'over'
         ? '<div class="hintline red">목표를 ' + Core.won(b.over) + ' 넘었어요. 남은 지출을 줄이거나 목표를 다시 정해 보세요.</div>'
         : b.state === 'warn'
           ? '<div class="hintline amber">목표의 ' + b.pct + '%를 써서 ' + Core.won(Math.max(0, b.remaining)) + ' 남았어요.</div>'
           : '<div class="hintline">목표까지 ' + Core.won(Math.max(0, b.remaining)) + ' 남았어요.</div>') +
+      '<div class="hintline">' + UI.esc(Core.budgetScopeText(b)) + '</div>' +
     '</div>';
   };
 

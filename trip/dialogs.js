@@ -1986,13 +1986,13 @@
     var b = Core.budgetStatus(trip, trip.data);
     dlg = { kind: 'budget', trip: trip };
     D.trip = trip;
-    var html = '<div class="note">목표 금액을 넣으면 지금까지의 지출과 비교해 진행률을 보여 주고, 80%·100%에 닿으면 가계부 위에 알려 드려요.</div>' +
+    var html = '<div class="note">목표 금액을 넣으면 <b>공동 지출(정산 포함)</b>과 비교해 진행률을 보여 주고, 80%·100%에 닿으면 가계부 위에 알려 드려요. <b>나만 보기(정산제외)</b> 지출은 예산에 넣지 않아요.</div>' +
       '<div class="form-row mt12"><label class="fl">목표 예산 (원)</label>' +
         '<input class="input" id="f_budget" type="number" min="0" step="10000" inputmode="numeric" placeholder="예: 1500000" value="' + (b.budget || '') + '">' +
         '<div class="chips-tiny" style="margin-top:8px">' + [300000, 500000, 1000000, 2000000].map(function (v) {
           return '<button type="button" class="chip" data-action="budget-preset" data-v="' + v + '">' + Core.fmt(v / 10000) + '만원</button>';
         }).join('') + '</div>' +
-        '<div class="hintline">지금까지 총지출은 ' + Core.won(b.spent) + '이에요.</div></div>' +
+        '<div class="hintline">지금까지 <b>공동 지출</b>은 ' + Core.won(b.spent) + '이에요.' + (Number(b.personal) > 0 ? ' 나만 보기 ' + Core.won(b.personal) + '은(는) 빼고 세요.' : '') + '</div></div>' +
       '<div class="sheet-foot">' +
         (b.budget ? '<button class="btn btn-ghost" data-action="clear-budget">목표 지우기</button>' : '') +
         '<button class="btn btn-primary" data-action="save-budget">저장</button></div>';
@@ -2074,6 +2074,17 @@
     } else {
       html += '<div class="note">로그인하면 <b>내 여행 목록이 계정에 저장</b>되고, 여행 만들기·참여·일정·지출·준비물 등록을 할 수 있어요. ' +
         '내가 방장이거나 일행으로 등록된 여행만 목록에 보여요.</div>';
+      /* v34: 카카오톡·인스타 같은 앱 내장 브라우저는 Google 로그인을 막는다 — 미리 안내하고 앱 주소를 복사하게 한다 */
+      var inapp = (TL.Auth && TL.Auth.inAppBrowser) ? TL.Auth.inAppBrowser() : null;
+      if (inapp && cfg) {
+        var hereUrl = location.origin + location.pathname;
+        var chromeUrl = (TL.Auth && TL.Auth.chromeIntentUrl) ? TL.Auth.chromeIntentUrl(hereUrl) : '';
+        html += '<div class="note mt12 warn-note"><b>' + UI.esc(inapp.label) + ' 안에서 열렸어요</b><br>' +
+          'Google 로그인은 앱 안의 브라우저에서 막혀요. 오른쪽 위 메뉴(⋮·⋯)의 <b>다른 브라우저로 열기</b>로 Chrome·Safari에서 열어 주세요.</div>' +
+          '<div class="btn-row"><button class="btn btn-ghost sm" data-action="copy-app-link">' + UI.icon('copy', 16) + '앱 주소 복사</button>' +
+          (chromeUrl ? '<a class="btn btn-soft sm" href="' + UI.esc(chromeUrl) + '" style="text-decoration:none">Chrome으로 열기</a>' : '') + '</div>' +
+          '<div class="hintline">복사한 주소를 브라우저 주소창에 붙여 넣으면 같은 화면이 열리고, 거기서 로그인하면 돼요.</div>';
+      }
       if (!cfg) {
         html += '<div class="note mt12 warn-note">로그인을 쓰려면 먼저 <b>Firebase 연결</b>이 필요해요. 설정은 1분이면 끝나요.</div>' +
           '<div class="btn-row mt12"><button class="btn btn-primary" data-action="open-settings">Firebase 설정 열기</button></div>' +
@@ -2119,6 +2130,10 @@
   };
 
   A['open-account'] = function () { D.account(); };
+  A['copy-app-link'] = function () {
+    UI.copy(location.origin + location.pathname);
+    UI.toast('앱 주소를 복사했어요 · Chrome·Safari 주소창에 붙여 넣어 주세요', 3600);
+  };
   A['auth-google'] = function () {
     if (!Store.firebaseConfig()) { D.account(); UI.toast('먼저 Firebase를 연결해 주세요', 2600); return; }
     if (!TL.Auth) return;
@@ -2174,7 +2189,7 @@
       if (TL.Account) TL.Account.stop();
       UI.close();
       if (TL.App && TL.App.render) TL.App.render();
-      UI.toast('로그아웃했어요 · 게스트로 계속 쓸 수 있어요', 2800);
+      UI.toast('로그아웃했어요 · 다시 로그인하면 내 여행이 보여요', 2800);
     }).catch(function (e) { authMsg(TL.Auth.errorText(e), 'err'); });
   };
   A['auth-sync'] = function () {
@@ -2367,7 +2382,7 @@
     html += '<div class="section-title" style="margin-top:20px"><h2>계정 로그인</h2>' +
       '<span class="pill ' + (signed ? 'mint' : 'gray') + '">' + (signed ? UI.esc(TL.Auth.displayName()) + '님' : '게스트') + '</span></div>';
     html += '<div class="note">Google 또는 이메일로 로그인하면 <b>내 여행 목록이 계정에 저장</b>돼 다른 기기에서도 그대로 열려요. ' +
-      '로그인하지 않아도 이 기기 저장·초대 코드 참여는 그대로 동작해요.</div>';
+      '여행 만들기·참여·일정·지출 등록도 로그인 후에 할 수 있어요.</div>';
     html += '<div class="btn-row mt8"><button class="btn btn-ghost sm" data-action="open-account">' +
       UI.icon(signed ? 'users' : 'google', 17) + (signed ? '계정 관리 · 로그아웃' : '로그인 · 계정') + '</button></div>';
     html += '<details class="mt12"><summary class="tiny muted" style="cursor:pointer">Firebase에서 로그인 켜기 (Google · 이메일)</summary>' +

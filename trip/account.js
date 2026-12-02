@@ -62,23 +62,45 @@
     function collOf(fs, db, path) { return fs.collection.apply(null, [db].concat(path)); }
     return {
       writeDoc: function (path, data) {
-        return dbApi().then(function (o) { return o.fs.setDoc(refOf(o.fs, o.db, path), data, { merge: true }); });
+        /* v34: 로그인 직후 Firestore에 토큰이 붙기 전 첫 쓰기는 permission-denied로 떨어진다
+           — 짧게 기다렸다 다시 보낸다 (진짜 권한 거절은 그대로 실패) */
+        var run = function () {
+          return dbApi().then(function (o) { return o.fs.setDoc(refOf(o.fs, o.db, path), data, { merge: true }); });
+        };
+        return (TL.Store && TL.Store.authRetry) ? TL.Store.authRetry(run) : run();
       },
       deleteDoc: function (path) {
         return dbApi().then(function (o) { return o.fs.deleteDoc(refOf(o.fs, o.db, path)); });
       },
       subscribeColl: function (path, cb, onErr) {
-        var off = null, dead = false;
-        dbApi().then(function (o) {
-          if (dead) return;
-          off = o.fs.onSnapshot(collOf(o.fs, o.db, path), function (snap) {
-            cb((snap && snap.docs ? snap.docs : []).map(function (d) {
-              var v = d.data() || {};
-              v.id = d.id;
-              return v;
-            }), { fromCache: !!(snap && snap.metadata && snap.metadata.fromCache) });
-          }, function (e) { if (onErr) onErr(e); });
-        }).catch(function (e) { if (onErr) onErr(e); });
+        var off = null, dead = false, retried = false;
+        function listen() {
+          dbApi().then(function (o) {
+            if (dead) return;
+            off = o.fs.onSnapshot(collOf(o.fs, o.db, path), function (snap) {
+              cb((snap && snap.docs ? snap.docs : []).map(function (d) {
+                var v = d.data() || {};
+                v.id = d.id;
+                return v;
+              }), { fromCache: !!(snap && snap.metadata && snap.metadata.fromCache) });
+            }, function (e) {
+              /* v34: 로그인 직후 토큰 반영 전 권한 거절이면 한 번만 다시 구독한다 */
+              var denied = /permission-denied|insufficient permissions/i.test(String((e && (e.code || e.message)) || e));
+              if (denied && !retried && !dead && Account.signedIn()) {
+                retried = true;
+                var gate = (TL.Store && TL.Store.authGate) ? TL.Store.authGate() : Promise.resolve(false);
+                gate.then(function () { return new Promise(function (r) { setTimeout(r, 700); }); }).then(function () {
+                  if (dead) return;
+                  try { if (off) off(); } catch (x) {}
+                  listen();
+                });
+                return;
+              }
+              if (onErr) onErr(e);
+            });
+          }).catch(function (e) { if (onErr) onErr(e); });
+        }
+        listen();
         return function () { dead = true; if (off) { try { off(); } catch (e) {} } };
       }
     };

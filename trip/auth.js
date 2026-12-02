@@ -1,7 +1,9 @@
 /* 트립로그 — 계정 로그인 (Firebase Authentication)
    · Google 로그인: signInWithPopup → (팝업 차단·미지원) signInWithRedirect + getRedirectResult
    · 이메일/비밀번호 로그인·회원가입·비밀번호 재설정
-   · 로그인하지 않아도 앱은 그대로 동작한다(게스트). 로그인은 '내 여행 목록을 계정에 저장'하는 선택 기능이다.
+   · v32 저장소 규칙부터 로그인한 계정만 여행을 열 수 있다 (로그인은 필수).
+   · v34: 인앱 브라우저(카카오톡·인스타·네이버…) 감지·안내, 리다이렉트 복귀 실패 처리,
+          로그인 직후 ID 토큰 반영 대기(Auth.tokenReady)을 갖춘다.
    Firebase 설정이 없으면 아무 것도 불러오지 않는다. */
 (function (root) {
   'use strict';
@@ -22,6 +24,16 @@
   var lastError = '';
   var lastCode = '';
   var provider = null;     // 테스트에서 갈아끼우는 인증 공급자
+  /* v34: 로그인 직후 Firestore 경합 보정용 상태
+     · signInAt: 이 화면에서 실제로 로그인한 시각 (새로고침으로 복원된 세션이면 0)
+     · rawUser: getIdToken()을 부를 수 있는 Firebase 사용자 객체
+     · tokenAt/tokenPromise: ID 토큰을 마지막으로 받은 시각과 진행 중인 요청 */
+  var rawUser = null;
+  var signInAt = 0;
+  var tokenAt = 0;
+  var tokenPromise = null;
+  var tokenUid = '';
+  var REDIRECT_KEY = 'triplog.redirectPending';
 
   /* ------------------------------------------------------------ 상태 */
   function snapUser(u) {
@@ -59,6 +71,16 @@
     var next = snapUser(u);
     var before = user ? user.uid : '';
     user = next;
+    rawUser = u || null;
+    var fresh = !!(opts && opts.fresh);
+    if (next && next.uid) {
+      /* v34: 로그인 직후에는 토큰을 새로 받아 둔다 — Firestore가 그 토큰을 붙이기 전에
+         첫 쓰기·구독이 나가면 'Missing or insufficient permissions'가 난다 */
+      if (fresh || next.uid !== before) { signInAt = Date.now(); armToken(u, fresh); }
+      else if (!tokenPromise) armToken(u, false);
+    } else {
+      signInAt = 0; tokenAt = 0; tokenPromise = null; tokenUid = '';
+    }
     if (!next || next.uid !== before) { lastError = ''; lastCode = ''; }
     if (next && next.uid) {
       try { Auth._persist(next, !!(opts && opts.remember)); } catch (e) {}
@@ -80,6 +102,81 @@
       var raw = root.localStorage && root.localStorage.getItem('triplog.lastAccount');
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
+  };
+
+  /* ------------------------------------------- v34: 로그인 직후 토큰 준비
+     팝업·리다이렉트 로그인이 끝난 직후 Firestore에 인증 토큰이 붙기까지 짧은 경합이 있다.
+     그 사이 첫 쓰기·구독이 나가면 규칙이 permission-denied로 막아 방이 '동기화 대기'로 멈춘다.
+     · getIdToken()으로 토큰을 실제로 받아 두고, store.js가 그 완료를 기다렸다가 쓰기·구독을 보낸다
+     · 응답이 없어도 앱을 멈추지 않는다 (최대 6초 뒤 그냥 진행) */
+  function armToken(raw, force) {
+    if (!raw || !raw.uid) { tokenPromise = null; return Promise.resolve(false); }
+    var uid = String(raw.uid);
+    if (tokenUid === uid && tokenPromise && !force) return tokenPromise;
+    tokenUid = uid;
+    tokenPromise = new Promise(function (resolve) {
+      var done = false;
+      var timer = null;
+      function fin(ok) {
+        if (done) return;
+        done = true;
+        try { if (timer) clearTimeout(timer); } catch (e) {}
+        if (ok) tokenAt = Date.now();
+        resolve(!!ok);
+      }
+      try { timer = setTimeout(function () { fin(!!tokenAt); }, 6000); } catch (e) { timer = null; }
+      var call = null;
+      try { call = raw.getIdToken ? raw.getIdToken(!!force) : null; } catch (e) { call = null; }
+      if (!call || typeof call.then !== 'function') { fin(false); return; }
+      call.then(function (tok) { fin(!!tok || true); }, function () { fin(false); });
+    });
+    return tokenPromise;
+  }
+  Auth.armToken = armToken;
+  /** 지금 계정의 ID 토큰이 준비됐는지 — 준비됐으면 즉시, 아니면 받을 때까지 기다린다 */
+  Auth.tokenReady = function () {
+    if (!Auth.signedIn()) return Promise.resolve(false);
+    if (tokenAt && Date.now() - tokenAt < 5000) return Promise.resolve(true);   // 방금 받은 토큰
+    if (tokenPromise) return tokenPromise;
+    return armToken(rawUser, false);
+  };
+  /** 이 화면에서 로그인한 지 ms 이내인가 (새로고침 복원 세션이면 false) */
+  Auth.justSignedIn = function (ms) {
+    if (!signInAt) return false;
+    return (Date.now() - signInAt) < (Number(ms) || 15000);
+  };
+  Auth.signInAt = function () { return signInAt || 0; };
+  Auth.tokenAt = function () { return tokenAt || 0; };
+
+  /* --------------------------------------------- v34: 인앱 브라우저 감지
+     카카오톡·인스타그램·네이버·라인 같은 앱의 내장 브라우저는 Google 로그인 팝업을 막고
+     리다이렉트 결과(스토리지)도 잃어버린다. 여기서 미리 알아보고 '다른 브라우저로 열기'를 안내한다. */
+  var INAPP = [
+    { key: 'kakaotalk', label: '카카오톡', re: /KAKAOTALK/i },
+    { key: 'instagram', label: '인스타그램', re: /Instagram/i },
+    { key: 'facebook', label: '페이스북', re: /FBAN|FBAV|FB_IAB/i },
+    { key: 'naver', label: '네이버', re: /NAVER\(inapp|NAVER\(inapp/i },
+    { key: 'line', label: '라인', re: /\bLine\//i },
+    { key: 'daum', label: '다음', re: /DaumApps|Daum\//i },
+    { key: 'band', label: '밴드', re: /BAND\//i }
+  ];
+  /** 앱 내장 브라우저면 { key, label }을, 일반 브라우저면 null을 돌려준다 */
+  Auth.inAppBrowser = function (ua) {
+    var s = String(ua == null ? ((root.navigator && root.navigator.userAgent) || '') : ua);
+    for (var i = 0; i < INAPP.length; i++) {
+      if (INAPP[i].re.test(s)) return { key: INAPP[i].key, label: INAPP[i].label };
+    }
+    // 안드로이드 WebView 표시(; wv)) · 아이폰 WebView(Safari 토큰 없음)
+    if (/;\s*wv\b|;\s*wv\)/i.test(s)) return { key: 'webview', label: '앱 안의 브라우저' };
+    if (/iPhone|iPad|iPod/i.test(s) && !/Safari/i.test(s)) return { key: 'ios-webview', label: '앱 안의 브라우저' };
+    return null;
+  };
+  /** 안드로이드면 Chrome으로 여는 intent 주소 (없으면 '') */
+  Auth.chromeIntentUrl = function (url, ua) {
+    var s = String(ua == null ? ((root.navigator && root.navigator.userAgent) || '') : ua);
+    if (!/Android/i.test(s) || !url) return '';
+    var body = String(url).replace(/^https?:\/\//, '');
+    return 'intent://' + body + '#Intent;scheme=https;package=com.android.chrome;end';
   };
 
   /* --------------------------------------------------- 오류 → 한국어 */
@@ -104,6 +201,9 @@
     'auth/user-disabled': '이 계정은 사용이 중지됐어요. Firebase 콘솔에서 확인해 주세요.',
     'auth/too-many-requests': '시도가 너무 많아요. 잠시 뒤에 다시 시도해 주세요.',
     'auth/network-request-failed': '네트워크 연결을 확인해 주세요.',
+    'auth/web-storage-unsupported': '이 브라우저가 로그인 저장소(쿠키·스토리지)를 막고 있어요. Chrome·Safari에서 열거나, 시크릿 모드를 끄고 다시 시도해 주세요.',
+    'auth/inapp-browser': '지금은 앱 안의 브라우저라 Google 로그인이 막혀요 · 오른쪽 위 메뉴의 다른 브라우저로 열기(Chrome·Safari)로 연 뒤 로그인해 주세요.',
+    'auth/redirect-empty': '로그인 화면에서 돌아왔지만 로그인 결과를 받지 못했어요. 다시 시도하거나 Chrome·Safari에서 열어 주세요.',
     'auth/account-exists-with-different-credential': '같은 이메일이 다른 로그인 방법으로 가입돼 있어요. 그 방법으로 로그인해 주세요.',
     'auth/internal-error': '로그인 중 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요.',
     'no-firebase': 'Firebase 설정이 없어 로그인을 쓸 수 없어요. 설정에서 먼저 연결해 주세요.'
@@ -169,21 +269,57 @@
   }
   Auth.load = load;
 
+  /* --------------------------------------------- v34: 이동 로그인 표시
+     signInWithRedirect를 시작했다는 표시를 기기에 짧게 남긴다.
+     · 돌아왔는데 getRedirectResult가 빈 값이면(인앱 브라우저·서드파티 스토리지 차단)
+       조용히 아무 일 없던 것처럼 보이지 않고 이유를 알려 준다 */
+  function markRedirect() {
+    try {
+      root.localStorage && root.localStorage.setItem(REDIRECT_KEY, String(Date.now()));
+    } catch (e) {}
+  }
+  function readRedirect() {
+    try {
+      var v = Number((root.localStorage && root.localStorage.getItem(REDIRECT_KEY)) || 0);
+      if (!v) return 0;
+      if (Date.now() - v > 15 * 60 * 1000) { clearRedirect(); return 0; }   // 15분 지난 표시는 버린다
+      return v;
+    } catch (e) { return 0; }
+  }
+  function clearRedirect() {
+    try { root.localStorage && root.localStorage.removeItem(REDIRECT_KEY); } catch (e) {}
+  }
+  Auth.markRedirect = markRedirect;
+  Auth.redirectPending = function () { return !!readRedirect(); };
+  /** 리다이렉트 복귀 처리: 로그인된 사용자가 없는데 나갔던 표시가 있으면 이유를 남긴다 */
+  function afterRedirect(hadPending) {
+    if (Auth.signedIn() || !hadPending) return false;
+    clearRedirect();
+    lastError = Auth.errorText('auth/redirect-empty');
+    lastCode = 'auth/redirect-empty';
+    emit();
+    return true;
+  }
+  Auth.afterRedirect = afterRedirect;
+
   /* --------------------------------------------------- 실제 인증 공급자 */
   function firebaseProvider() {
     return {
       ready: function () { return load(); },
       google: function () {
         return load().then(function () {
+          // v34: 앱 내장 브라우저는 Google 팝업을 열지 못한다 — 시도 전에 안내로 돌려보낸다
+          if (Auth.inAppBrowser()) throw { code: 'auth/inapp-browser' };
           var p = new fbMod.GoogleAuthProvider();
           try { p.setCustomParameters({ prompt: 'select_account' }); } catch (e) {}
           return fbMod.signInWithPopup(auth, p).then(function (res) {
-            if (res && res.user) setUser(res.user, { remember: true });
+            if (res && res.user) setUser(res.user, { remember: true, fresh: true });
             return { method: 'popup', user: snapUser(res && res.user) };
           }).catch(function (e) {
             var code = (e && e.code) || '';
             if (Auth.REDIRECT_CODES.indexOf(code) >= 0) {
-              // 팝업이 막힌 환경(인앱 브라우저·모바일)은 페이지 이동 로그인으로 넘긴다
+              // 팝업이 막힌 환경(모바일·보안 프로그램)은 페이지 이동 로그인으로 넘긴다
+              markRedirect();
               return fbMod.signInWithRedirect(auth, p).then(function () {
                 return { method: 'redirect', user: null };
               });
@@ -195,8 +331,10 @@
       googleRedirect: function () {
         // 팝업이 빈 화면으로 닫히는 PC를 위한 현재 창 로그인
         return load().then(function () {
+          if (Auth.inAppBrowser()) throw { code: 'auth/inapp-browser' };
           var p = new fbMod.GoogleAuthProvider();
           try { p.setCustomParameters({ prompt: 'select_account' }); } catch (e) {}
+          markRedirect();
           return fbMod.signInWithRedirect(auth, p).then(function () {
             return { method: 'redirect', user: null };
           });
@@ -205,7 +343,7 @@
       emailSignIn: function (email, pw) {
         return load().then(function () {
           return fbMod.signInWithEmailAndPassword(auth, email, pw).then(function (res) {
-            if (res && res.user) setUser(res.user, { remember: true });
+            if (res && res.user) setUser(res.user, { remember: true, fresh: true });
             return snapUser(res && res.user);
           });
         });
@@ -216,11 +354,11 @@
             var u = res && res.user;
             if (u && name && fbMod.updateProfile) {
               return fbMod.updateProfile(u, { displayName: name }).catch(function () {}).then(function () {
-                setUser(u, { remember: true });
+                setUser(u, { remember: true, fresh: true });
                 return snapUser(u);
               });
             }
-            setUser(u, { remember: true });
+            setUser(u, { remember: true, fresh: true });
             return snapUser(u);
           });
         });
@@ -238,9 +376,11 @@
       redirectResult: function () {
         if (!auth || !fbMod.getRedirectResult) return Promise.resolve(null);
         return fbMod.getRedirectResult(auth).then(function (res) {
-          if (res && res.user) { setUser(res.user, { remember: true }); return snapUser(res.user); }
+          clearRedirect();
+          if (res && res.user) { setUser(res.user, { remember: true, fresh: true }); return snapUser(res.user); }
           return null;
         }).catch(function (e) {
+          clearRedirect();
           lastError = Auth.errorText(e); lastCode = (e && e.code) || '';
           emit();
           return null;
@@ -257,11 +397,19 @@
     started = true;
     var cfg = TL.Store && TL.Store.firebaseConfig && TL.Store.firebaseConfig();
     if (!cfg) { emit(); return Promise.resolve(false); }
+    var hadPending = Auth.redirectPending();
     return load().then(function () {
       return api().redirectResult ? api().redirectResult() : null;
     }).then(function () {
+      /* v34: 리다이렉트로 나갔다 돌아왔는데 결과가 비어 있으면 이유를 남긴다
+         (인앱 브라우저·서드파티 스토리지 차단에서 자주 난다 — 로그인 시트에 그대로 보인다) */
+      afterRedirect(hadPending);
       return Auth.signedIn();
-    }).catch(function () { return false; });
+    }).catch(function (e) {
+      lastError = Auth.errorText(e); lastCode = (e && e.code) || '';
+      emit();
+      return false;
+    });
   };
   /** Firebase 설정을 새로 입력했을 때 다시 시도할 수 있게 초기화한다 */
   Auth.reset = function () {
@@ -344,5 +492,7 @@
   Auth.testReset = function () {
     provider = null; auth = null; fbMod = null; appMod = null; loading = null; started = false;
     busy = false; lastError = ''; lastCode = ''; user = null; listeners = [];
+    rawUser = null; signInAt = 0; tokenAt = 0; tokenPromise = null; tokenUid = '';
+    clearRedirect();
   };
 })(typeof window !== 'undefined' ? window : globalThis);
