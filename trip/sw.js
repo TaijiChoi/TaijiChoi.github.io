@@ -3,8 +3,8 @@
    · index.html의 ?v= 값과 아래 VERSION을 함께 올린다 (deploy 전 확인: tests/run.py)
    · 같은 버전 안에서 앱 파일만 고쳐 다시 배포할 때는 아래 BUILD 주석을 바꿔 새 서비스워커를 받게 한다
      (스크립트가 바이트까지 같으면 브라우저가 갱신을 건너뛰고 예전 캐시를 계속 쓴다)
-   · BUILD: 34c — 새로고침 직후 로그인 복원 전 여행 화면 유지·재연결 */
-var VERSION = '34';
+   · BUILD: 35a — 날씨·일출몰 · 영업시간 경고 · 여행 보조 정보 · D-1 배너 · 이메일 초대 */
+var VERSION = '35';
 var CACHE = 'triplog-v' + VERSION;
 var ASSETS = [
   './',
@@ -16,6 +16,7 @@ var ASSETS = [
   './account.js?v=' + VERSION,
   './ui.js?v=' + VERSION,
   './places.js?v=' + VERSION,
+  './weather.js?v=' + VERSION,
   './map.js?v=' + VERSION,
   './screen-schedule.js?v=' + VERSION,
   './screen-money.js?v=' + VERSION,

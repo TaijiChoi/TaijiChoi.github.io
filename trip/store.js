@@ -463,7 +463,7 @@
     notify();
   }
 
-  var META_FIELDS = ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'members', 'rates', 'ratesUpdatedAt', 'ownerUid', 'ownerEmail', 'inviteCode', 'memberUids', 'pendingEmails', 'bufferMin', 'budgetKRW'];
+  var META_FIELDS = ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'members', 'rates', 'ratesUpdatedAt', 'ownerUid', 'ownerEmail', 'inviteCode', 'memberUids', 'pendingEmails', 'bufferMin', 'budgetKRW', 'travelNotes'];   // v35: 여행 메모도 다른 기기와 이어진다
   /** 메타 문서에 실어 보낼 값. keys를 주면 그 항목만 담는다(merge 쓰기라 나머지 필드는 그대로 남는다). */  function metaPayload(trip, keys) {
     var use = Array.isArray(keys) && keys.length ? keys.slice() : META_FIELDS.slice();
     /* v32: 일행 목록이 바뀌면 접근 명단도 함께 보낸다 — 방장이 이메일만 적어 둔 일행(pendingEmails)이
@@ -1681,6 +1681,8 @@
           /* v33: 일정 간 여유·목표 예산도 서버 값으로 맞춘다 (다른 기기에서 정한 값을 이 기기도 쓴다) */
           if (m.bufferMin !== undefined && m.bufferMin !== null && m.bufferMin !== '' && isFinite(Number(m.bufferMin))) trip.bufferMin = Number(m.bufferMin);
           if (m.budgetKRW !== undefined && m.budgetKRW !== null && m.budgetKRW !== '' && isFinite(Number(m.budgetKRW))) trip.budgetKRW = Number(m.budgetKRW);
+          // v35: 여행 메모(보조 정보 카드에 적은 글)도 서버 값과 맞춘다
+          if (typeof m.travelNotes === 'string') trip.travelNotes = m.travelNotes;
           // 다른 기기가 남긴 삭제 기록도 받아들인다 (늦은 쓰기로 되살아난 항목을 다시 숨긴다)
           if (Array.isArray(m.deletedKeys)) {
             m.deletedKeys.forEach(function (d) {

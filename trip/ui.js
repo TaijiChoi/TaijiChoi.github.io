@@ -57,6 +57,9 @@
 
   /* ------------------------------------------------------------- helpers */
   UI.esc = Core.esc;
+  /* v35: 로그인 안내는 한 문장으로 통일한다 — 홈·설정·공유·Firebase 상태가 같은 말을 쓴다 */
+  UI.LOGIN_RULE = '여행 만들기·참여·일정·지출 등록도 로그인 후에 할 수 있어요.';
+  UI.LOGIN_SHARE_RULE = '일행과 함께 쓰려면 각자 로그인한 계정이 필요해요 · ' + UI.LOGIN_RULE;
   UI.avatar = function (name, cls) {
     var n = String(name || '?').trim();
     var ch = n ? n.charAt(0) : '?';
@@ -323,7 +326,7 @@
     if (!signed) {
       html += '<div class="card flat login-note">' +
         '<div class="ln-head">' + UI.icon('lock', 17) + '<b>로그인하면 내 여행이 보여요</b></div>' +
-        '<p>내가 만든 여행과 일행으로 등록된 여행만 목록에 나와요. 여행 만들기·참여·일정·지출 등록도 로그인 후에 할 수 있어요.</p>' +
+        '<p>내가 만든 여행과 일행으로 등록된 여행만 목록에 나와요. ' + UI.LOGIN_RULE + '</p>' +
         '<button class="btn btn-primary sm" data-action="open-account">' + UI.icon('google', 16) + 'Google로 로그인</button>' +
         '<div class="hintline" style="margin-top:6px">내 여행은 <b>계정(Firebase)에 저장</b>돼 다른 기기에서도 그대로 열려요.</div>' +
       '</div>';

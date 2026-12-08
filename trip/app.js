@@ -206,6 +206,12 @@
       }
     }
 
+    // v35: 그 날 날씨·일출/일몰 — 캐시가 없거나 2시간 지났으면 뒤에서 한 번 받아 온다
+    if (v.screen === 'trip' && trip && v.tab === 'schedule' && TL.Weather && TL.Weather.ensure) {
+      var wxDay = v.day || Screens.defaultDay(trip);
+      try { TL.Weather.ensure(trip, wxDay).then(function () {}, function () {}); } catch (e) {}
+    }
+
     // 실시간 상태 안내
     if (v.screen === 'trip' && trip && trip.remoteCode) {
       var st = Store.status();
@@ -300,12 +306,16 @@
       if (cur !== 'KRW' && TL.Dialogs.autoRate) TL.Dialogs.autoRate(cur);
     } else if (id === 'f_day') {
       if (TL.Dialogs.autoTimeForDay) TL.Dialogs.autoTimeForDay();
+      if (TL.Dialogs.refreshHoursHint) TL.Dialogs.refreshHoursHint();
+    } else if (id === 'f_hours') {
+      if (TL.Dialogs.refreshHoursHint) TL.Dialogs.refreshHoursHint();
     } else if (id === 'pl_q') {
       /* v26: 장소를 치면 일정 이름이 비어 있을 때 그 이름으로 채워 준다 */
       if (TL.Dialogs.mirrorPlaceTitle) TL.Dialogs.mirrorPlaceTitle(ev.target.value);
     } else if (id === 'f_time') {
       if (TL.Dialogs.markTimeManual) TL.Dialogs.markTimeManual();
       if (TL.Dialogs.syncTimePick) TL.Dialogs.syncTimePick();
+      if (TL.Dialogs.refreshHoursHint) TL.Dialogs.refreshHoursHint();
     } else if (id === 'f_amount' || id === 'f_rate' || id === 'f_charged') {
       if (id === 'f_rate' && TL.Dialogs.markRateManual) TL.Dialogs.markRateManual();
       TL.Dialogs.updateExpensePreview();

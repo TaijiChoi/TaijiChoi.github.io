@@ -1924,6 +1924,344 @@
       place: (it && it.placeUrl) || ''
     };
   };
+  /* ==========================================================================
+     v35 — 여행자 필수 정보
+       1) 날씨·일출/일몰 (Open-Meteo 응답 해석 — 네트워크는 weather.js가 맡는다)
+       2) 일정의 영업시간/휴무 해석과 경고
+       3) 여행 보조 정보(시차·전압·긴급연락처·로밍)
+       4) 출발 전날(D-1)·당일(D-DAY) 안내
+       5) 이메일 초대 문구(mailto:)
+     ========================================================================== */
+
+  /* --------------------------------------------------- v35: 날씨(WMO 코드) */
+  Core.WMO_CODES = {
+    0: ['맑음', '☀️'], 1: ['대체로 맑음', '🌤️'], 2: ['구름 조금', '⛅'], 3: ['흐림', '☁️'],
+    45: ['안개', '🌫️'], 48: ['서리 안개', '🌫️'],
+    51: ['약한 이슬비', '🌦️'], 53: ['이슬비', '🌦️'], 55: ['굵은 이슬비', '🌦️'],
+    56: ['얼음 이슬비', '🌧️'], 57: ['얼은 이슬비', '🌧️'],
+    61: ['약한 비', '🌦️'], 63: ['비', '🌧️'], 65: ['강한 비', '🌧️'],
+    66: ['얼음 비', '🌧️'], 67: ['얼은 비', '🌧️'],
+    71: ['약한 눈', '🌨️'], 73: ['눈', '❄️'], 75: ['폭설', '❄️'], 77: ['싸락눈', '🌨️'],
+    80: ['약한 소나기', '🌦️'], 81: ['소나기', '🌧️'], 82: ['강한 소나기', '⛈️'],
+    85: ['눈 소나기', '🌨️'], 86: ['강한 눈 소나기', '🌨️'],
+    95: ['천둥번개', '⛈️'], 96: ['천둥번개·우박', '⛈️'], 99: ['천둥번개·우박', '⛈️']
+  };
+  /** WMO 날씨 코드 → {code, label, emoji}. 모르는 코드는 조용한 기본값 */
+  Core.weatherOfCode = function (code) {
+    var c = Core.WMO_CODES[Number(code)];
+    return c ? { code: Number(code), label: c[0], emoji: c[1] } : { code: Number(code), label: '', emoji: '🌡️' };
+  };
+  /** Open-Meteo 예보 범위(일) — 오늘부터 16일 */
+  Core.FORECAST_DAYS = 16;
+  /** 위경도 캐시 열쇠 — 소수 2자리(약 1km)로 묶어 같은 동네는 한 번만 받는다 */
+  Core.weatherKey = function (lat, lng) {
+    var a = Math.round(Number(lat) * 100) / 100, b = Math.round(Number(lng) * 100) / 100;
+    return a.toFixed(2) + ',' + b.toFixed(2);
+  };
+  /** Open-Meteo 응답 → {tz, days:{'YYYY-MM-DD':{date,code,label,emoji,tmin,tmax,pop,sunrise,sunset}}} */
+  Core.parseWeather = function (json) {
+    var out = { tz: '', days: {} };
+    var d = json && json.daily;
+    if (!d || !Array.isArray(d.time)) return out;
+    out.tz = String(json.timezone || '');
+    function num(list, i) {
+      if (!Array.isArray(list) || list[i] == null || list[i] === '') return null;
+      var n = Number(list[i]);
+      return isFinite(n) ? n : null;
+    }
+    for (var i = 0; i < d.time.length; i++) {
+      var iso = String(d.time[i] || '').slice(0, 10);
+      if (!Core.isISODate(iso)) continue;
+      var w = Core.weatherOfCode(num(d.weather_code, i));
+      out.days[iso] = {
+        date: iso,
+        code: w.code, label: w.label, emoji: w.emoji,
+        tmin: num(d.temperature_2m_min, i),
+        tmax: num(d.temperature_2m_max, i),
+        pop: num(d.precipitation_probability_max, i),
+        sunrise: String((d.sunrise && d.sunrise[i]) || ''),
+        sunset: String((d.sunset && d.sunset[i]) || '')
+      };
+    }
+    return out;
+  };
+  /** 이 날짜가 예보 범위 안인가 — 어제(지난 날 확인용)부터 16일 뒤까지 */
+  Core.forecastRange = function (dateISO, todayISO) {
+    if (!Core.isISODate(dateISO)) return false;
+    var today = Core.isISODate(todayISO) ? todayISO : Core.todayISO();
+    var d = Core.diffDays(today, dateISO);
+    return d >= -1 && d <= Core.FORECAST_DAYS;
+  };
+  /** 그 날 일정 화면의 날씨를 조회할 대상: {date, lat, lng, from} — 없으면 null
+      · 그 날 좌표가 있는 첫 일정 → 여행에 저장된 좌표 순으로 고른다 */
+  Core.weatherTarget = function (trip, dayKey) {
+    if (!trip || !dayKey || dayKey === 'prep') return null;
+    var date = Core.dayInfo(trip, dayKey).date;
+    if (!Core.isISODate(date)) return null;
+    var items = Core.sortedSchedules(trip.data, dayKey);
+    for (var i = 0; i < items.length; i++) {
+      if (Core.hasGeo(items[i])) {
+        return { date: date, lat: Number(items[i].lat), lng: Number(items[i].lng), from: 'schedule', title: String(items[i].title || '') };
+      }
+    }
+    if (Core.validLatLng(trip.lat, trip.lng)) {
+      return { date: date, lat: Number(trip.lat), lng: Number(trip.lng), from: 'trip', title: '' };
+    }
+    return null;
+  };
+  /** '2026-12-08T07:32' → '07:32' (실패하면 '') */
+  Core.clockOf = function (value) {
+    var m = /(\d{1,2}):(\d{2})/.exec(String(value == null ? '' : value));
+    if (!m) return '';
+    var h = Number(m[1]), mi = Number(m[2]);
+    if (h > 23 || mi > 59) return '';
+    return pad(h) + ':' + pad(mi);
+  };
+  /** '최저 -2° · 최고 6°' */
+  Core.tempLine = function (day) {
+    if (!day) return '';
+    var lo = day.tmin == null ? null : Math.round(day.tmin);
+    var hi = day.tmax == null ? null : Math.round(day.tmax);
+    if (lo == null && hi == null) return '';
+    if (lo == null) return '최고 ' + hi + '°';
+    if (hi == null) return '최저 ' + lo + '°';
+    return '최저 ' + lo + '° · 최고 ' + hi + '°';
+  };
+  /** '일출 07:32 · 일몰 17:12' */
+  Core.sunLine = function (day) {
+    if (!day) return '';
+    var a = Core.clockOf(day.sunrise), b = Core.clockOf(day.sunset);
+    if (!a && !b) return '';
+    return (a ? '일출 ' + a : '') + (a && b ? ' · ' : '') + (b ? '일몰 ' + b : '');
+  };
+
+  /* ------------------------------------------------ v35: 영업시간·휴무 */
+  Core.WD_KO = ['일', '월', '화', '수', '목', '금', '토'];
+  /**
+   * 일정의 '영업시간/휴무' 글 해석.
+   *  '10:00~21:00' · '10:00-21:00 매주 월요일 휴무' · '매주 화요일 정기휴무' · '24시간' · '연중무휴'
+   * → {raw, allDay, open, close, closedDays:[0~6], closedUnknown}
+   */
+  Core.parseOpenHours = function (text) {
+    var raw = String(text == null ? '' : text).trim().slice(0, 80);
+    var out = { raw: raw, allDay: false, open: '', close: '', closedDays: [], closedUnknown: false };
+    if (!raw) return out;
+    var flat = raw.replace(/\s+/g, ' ');
+    if (/(24\s*시간|24\s*h(?![a-z])|상시\s*영업|always\s*open)/i.test(flat)) out.allDay = true;
+    var m = /(\d{1,2})(?::(\d{2}))?\s*시?\s*[~\-–—∼]\s*(\d{1,2})(?::(\d{2}))?\s*시?/.exec(flat);
+    if (m) {
+      var oh = Number(m[1]), om = Number(m[2] || 0), ch = Number(m[3]), cm = Number(m[4] || 0);
+      if (oh <= 24 && ch <= 24 && om < 60 && cm < 60 && !(oh === ch && om === cm)) {
+        out.open = pad(oh % 24) + ':' + pad(om);
+        out.close = pad(ch % 24) + ':' + pad(cm);
+      }
+    }
+    var closed = [];
+    var segs = flat.split(/[,·、\/\n]|\s{2,}/);
+    segs.forEach(function (seg) {
+      if (!/(휴무|휴관|휴점|휴일|쉬는\s*날|정기\s*휴|\boff\b)/i.test(seg)) return;
+      if (/연중\s*무휴/.test(seg)) return;
+      var head = seg.split(/(?:휴무|휴관|휴점|휴일|쉬는\s*날|정기\s*휴|\boff\b)/i)[0] || '';
+      head = head.replace(/공휴일|국경일|명절|연휴|요일|매주|정기|휴일/g, ' ');
+      var days = [];
+      if (/주말/.test(head)) { days.push(0, 6); }
+      if (/평일/.test(head) === false) {
+        var re = /[일월화수목금토]/g, mm;
+        while ((mm = re.exec(head))) {
+          var d = Core.WD_KO.indexOf(mm[0]);
+          if (d >= 0 && days.indexOf(d) < 0) days.push(d);
+        }
+      }
+      if (days.length) closed = closed.concat(days);
+      else out.closedUnknown = true;
+    });
+    out.closedDays = closed.filter(function (d, i) { return closed.indexOf(d) === i; }).sort();
+    return out;
+  };
+  /** 영업시간 요약: '10:00~21:00 · 월 휴무' / '24시간' / '휴무일 있음' (없으면 '') */
+  Core.hoursLabel = function (parsed) {
+    if (!parsed || !parsed.raw) return '';
+    var bits = [];
+    if (parsed.open && parsed.close) bits.push(parsed.open + '~' + parsed.close);
+    else if (parsed.allDay) bits.push('24시간');
+    if (parsed.closedDays && parsed.closedDays.length) {
+      bits.push(parsed.closedDays.map(function (d) { return Core.WD_KO[d]; }).join('·') + ' 휴무');
+    } else if (parsed.closedUnknown) bits.push('휴무일 있음');
+    return bits.join(' · ');
+  };
+  /**
+   * 일정 날짜·시각과 영업시간을 견준 결과.
+   * state: 'none'(적지 않음) 'ok' 'closed'(그 요일 휴무) 'before' 'after'(영업시간 밖) 'notice'(휴무일만 적힘)
+   */
+  Core.hoursStatus = function (text, dateISO, time) {
+    var p = Core.parseOpenHours(text);
+    var label = Core.hoursLabel(p);
+    if (!p.raw) return { state: 'none', parsed: p, label: '', warn: false };
+    var out = { state: 'ok', parsed: p, label: label, warn: false, detail: '' };
+    if (p.closedDays.length && Core.isISODate(dateISO)) {
+      var wd = Core.parse(dateISO).getDay();
+      if (p.closedDays.indexOf(wd) >= 0) {
+        out.state = 'closed';
+        out.warn = true;
+        out.detail = Core.WD_KO[wd] + '요일 휴무예요';
+        return out;
+      }
+    }
+    var t = Core.timeMin(time);
+    if (t != null && p.open && p.close) {
+      var o = Core.timeMin(p.open), c = Core.timeMin(p.close);
+      if (c <= o) c += 1440;                     // 자정을 넘겨 닫는 곳
+      var t2 = t;
+      if (c > 1440 && t2 < o) t2 += 1440;
+      if (t2 < o) {
+        return { state: 'before', parsed: p, label: label, warn: true, detail: '영업 시작 ' + p.open + ' 전이에요' };
+      }
+      if (t2 > c) {
+        return { state: 'after', parsed: p, label: label, warn: true, detail: '영업 종료 ' + p.close + ' 이후예요' };
+      }
+    }
+    if (!p.open && p.closedUnknown) { out.state = 'notice'; out.detail = '휴무일이 있는 곳이에요 · 방문 전에 확인해 주세요'; }
+    return out;
+  };
+
+  /* ------------------------------------------- v35: 해외/여행 보조 정보 */
+  /* 자주 가는 여행지 요약. 전압·플러그·긴급번호는 나라 단위 대표값이고,
+     앱은 이 값을 '참고'로 보여 주며 출국 전 공식 안내를 확인하도록 안내한다. */
+  Core.TRAVEL_PLACES = [
+    { re: /(일본|도쿄|오사카|교토|후쿠오카|삿포로|오키나와|나고야|요코하마|니세코|오카야마|히로시마|japan|tokyo|osaka|kyoto|fukuoka)/i,
+      name: '일본', tz: 9, volt: '100V', plug: 'A형(납작 두 짝)', police: '110', ambulance: '119' },
+    { re: /(베트남|다낭|하노이|호치민|푸꾸옥|나트랑|vietnam|danang|hanoi)/i,
+      name: '베트남', tz: 7, volt: '220V', plug: 'A·C형', police: '113', ambulance: '115' },
+    { re: /(태국|방콕|치앙마이|푸켓|파타야|thailand|bangkok|phuket)/i,
+      name: '태국', tz: 7, volt: '220V', plug: 'A·B·C형', police: '191', ambulance: '1669' },
+    { re: /(대만|타이베이|타이페이|가오슝|taiwan|taipei)/i,
+      name: '대만', tz: 8, volt: '110V', plug: 'A형(납작 두 짝)', police: '110', ambulance: '119' },
+    { re: /(중국|상하이|베이징|칭다오|선전|광저우|china|shanghai|beijing)/i,
+      name: '중국', tz: 8, volt: '220V', plug: 'A·I형', police: '110', ambulance: '120' },
+    { re: /(홍콩|마카오|hong ?kong|macau)/i,
+      name: '홍콩', tz: 8, volt: '220V', plug: 'G형(영국식)', police: '999', ambulance: '999' },
+    { re: /(싱가포르|singapore)/i,
+      name: '싱가포르', tz: 8, volt: '230V', plug: 'G형(영국식)', police: '999', ambulance: '995' },
+    { re: /(말레이시아|코타키나발루|쿠알라룸푸르|malaysia|kotakinabalu)/i,
+      name: '말레이시아', tz: 8, volt: '240V', plug: 'G형(영국식)', police: '999', ambulance: '999' },
+    { re: /(인도네시아|발리|자카르타|bali|indonesia|jakarta)/i,
+      name: '인도네시아', tz: 8, volt: '230V', plug: 'C·F형(둥근 두 짝)', police: '110', ambulance: '118' },
+    { re: /(필리핀|세부|보라카이|마닐라|philippines|cebu|manila)/i,
+      name: '필리핀', tz: 8, volt: '220V', plug: 'A·B형', police: '117', ambulance: '911' },
+    { re: /(미국|뉴욕|로스앤젤레스|샌프란시스코|라스베가스|시애틀|usa|united states|new york|los angeles)/i,
+      name: '미국', tz: -5, volt: '120V', plug: 'A·B형', police: '911', ambulance: '911', tzNote: '서부는 3시간 더 느림' },
+    { re: /(괌|사이판|guam|saipan)/i,
+      name: '괌·사이판', tz: 10, volt: '110V', plug: 'A·B형', police: '911', ambulance: '911' },
+    { re: /(호주|시드니|멜버른|브리즈번|australia|sydney|melbourne)/i,
+      name: '호주', tz: 10, volt: '230V', plug: 'I형(비스듬한 세 짝)', police: '000', ambulance: '000' },
+    { re: /(프랑스|파리|영국|런던|독일|베를린|이탈리아|로마|스페인|바르셀로나|체코|프라하|오스트리아|스위스|네덜란드|유럽|europe|paris|london|rome)/i,
+      name: '유럽', tz: 1, volt: '230V', plug: 'C·F형(둥근 두 짝)', police: '112', ambulance: '112', tzNote: '서머타임에 1시간 차이' }
+  ];
+  /** 여행지 이름·좌표로 보조 정보를 만든다 */
+  Core.travelInfo = function (trip) {
+    var dest = String((trip && trip.destination) || '').trim();
+    var hit = null;
+    for (var i = 0; i < Core.TRAVEL_PLACES.length; i++) {
+      if (dest && Core.TRAVEL_PLACES[i].re.test(dest)) { hit = Core.TRAVEL_PLACES[i]; break; }
+    }
+    var tz = null, tzSrc = '';
+    if (hit && isFinite(hit.tz)) { tz = hit.tz; tzSrc = '여행지 기준'; }
+    if (tz == null) {
+      var lat = trip && trip.lat, lng = trip && trip.lng;
+      if (!Core.validLatLng(lat, lng)) {
+        var items = (trip && trip.data && trip.data.schedules) || [];
+        for (var j = 0; j < items.length; j++) {
+          if (Core.hasGeo(items[j])) { lat = items[j].lat; lng = items[j].lng; break; }
+        }
+      }
+      if (Core.validLatLng(lat, lng)) {
+        tz = Core.clamp(Math.round(Number(lng) / 15), -12, 14);
+        tzSrc = '경도로 계산한 어림값';
+      }
+    }
+    var tzText = '시차를 알려면 여행지나 일정에 장소를 넣어 주세요.';
+    var tzDiff = null;
+    if (tz != null) {
+      tzDiff = tz - 9;                                  // 한국은 UTC+9
+      if (tzDiff === 0) tzText = '한국과 시차가 없어요.';
+      else tzText = '한국보다 ' + Math.abs(tzDiff) + '시간 ' + (tzDiff > 0 ? '빠름' : '느림') +
+        (hit && hit.tzNote ? ' (' + hit.tzNote + ')' : '') + (tzSrc === '경도로 계산한 어림값' ? ' · 경도로 계산한 어림값' : '');
+    }
+    var emergency = [];
+    if (hit && hit.police) emergency.push({ label: '현지 경찰', tel: hit.police, note: '긴급' });
+    if (hit && hit.ambulance) emergency.push({ label: '구급·소방', tel: hit.ambulance, note: '긴급' });
+    emergency.push({ label: '영사콜센터', tel: '+82-2-3210-0404', note: '24시간 · 해외에서 무료(유료 가능)' });
+    return {
+      place: hit ? hit.name : '',
+      destination: dest,
+      tz: tz, tzText: tzText, tzDiff: tzDiff,
+      volt: hit ? hit.volt : '', plug: hit ? hit.plug : '',
+      voltText: hit
+        ? hit.volt + ' · ' + hit.plug + ' 플러그'
+        : '나라별로 달라요 · 110V 국가는 변압기, 220~240V는 그대로 써요',
+      emergency: emergency,
+      roaming: [
+        '로밍·eSIM·현지 유심 중 무엇으로 쓸지 정했나요?',
+        '데이터 요금제(하루 사용량)와 요금 상한을 확인했나요?',
+        '국제전화·문자 요금, 숙소 Wi-Fi를 확인했나요?'
+      ],
+      safeUrl: 'https://www.0404.go.kr'
+    };
+  };
+
+  /* ------------------------------------------- v35: 출발 전날(D-1) 안내 */
+  /** 여행 시작 하루 전·당일이면 출발 전 최종 확인 배너를 띄운다 (닫기는 화면이 기억) */
+  Core.departureBanner = function (trip, data, todayISO) {
+    var today = Core.isISODate(todayISO) ? todayISO : Core.todayISO();
+    if (!trip || !Core.isISODate(trip.startDate)) return { show: false };
+    var left = Core.diffDays(today, trip.startDate);
+    if (left !== 1 && left !== 0) return { show: false };
+    var d = data || (trip.data || {});
+    var list = d.checklist || [];
+    var undone = list.filter(function (c) { return !c.done; }).length;
+    var reservations = (d.reservations || []).length;
+    return {
+      show: true,
+      kind: left === 1 ? 'd1' : 'dday',
+      left: left,
+      undone: undone,
+      done: list.length - undone,
+      total: list.length,
+      reservations: reservations,
+      title: left === 1 ? '내일 출발이에요' : '오늘이 출발일이에요',
+      sub: undone
+        ? '준비물 ' + undone + '개가 아직 남았어요 · 예약 확인서를 마지막으로 확인해 보세요.'
+        : (list.length ? '준비물은 모두 챙겼어요 · 예약 확인서만 마지막으로 확인해 보세요.'
+          : '준비물 목록을 한 번 훑어보고 예약 확인서를 마지막으로 확인해 보세요.')
+    };
+  };
+
+  /* --------------------------------------------- v35: 이메일 초대 문구 */
+  /** 일행에게 보낼 초대 메일 문구와 mailto: 링크 (정적 앱이라 메일 앱을 연다) */
+  Core.inviteMail = function (trip, url, email, memberName) {
+    var to = String(email || '').trim();
+    var name = String(memberName || '').trim();
+    var tripName = String((trip && trip.name) || '이번 여행').trim();
+    var code = String((trip && (trip.inviteCode || trip.remoteCode)) || '').toUpperCase();
+    var link = String(url || '').trim();
+    var subject = '[트립로그] ' + tripName + ' 함께 쓰기 초대';
+    var lines = [];
+    lines.push((name ? name + '님, ' : '') + tripName + ' 여행 일정·가계부를 같이 쓰자고 초대드려요.');
+    lines.push('');
+    if (link) lines.push(link);
+    if (code) lines.push('초대 코드: ' + code);
+    lines.push('');
+    lines.push('링크를 열고 Google 또는 이메일로 로그인하면 바로 참여돼요.');
+    var body = lines.join('\n');
+    return {
+      to: to,
+      subject: subject,
+      body: body,
+      code: code,
+      mailto: 'mailto:' + to + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body)
+    };
+  };
+
   /** 하루 안에서 order를 0..n-1로 정리한 목록을 돌려준다 (변경된 항목만 포함) */
   Core.normalize = function (list) {
     return list.slice().sort(function (a, b) {

@@ -340,6 +340,7 @@
   function memRows(trip) {
     var me = Store.meId(trip, null);
     var canManage = Core.canManageMembers(trip, TL.Auth && TL.Auth.currentUser ? TL.Auth.currentUser() : null);
+    var inviteReady = !!Store.inviteCodeOf(trip);
     return (trip.members || []).map(function (m) {
       var st = Store.memberStats(trip, m.id);
       var sub = (st.paidCount ? '결제 ' + st.paidCount + '건 · ' + Core.won(st.paidSum) : '결제 없음') +
@@ -362,7 +363,15 @@
           ? '<button class="icon-btn sm" data-action="mem-edit" data-id="' + UI.esc(m.id) + '" aria-label="' + UI.esc(m.name) + ' 이름 수정">' + UI.icon('edit', 16) + '</button>' +
             '<button class="icon-btn sm danger" data-action="mem-del" data-id="' + UI.esc(m.id) + '" aria-label="' + UI.esc(m.name) + ' 삭제">' + UI.icon('trash', 16) + '</button>'
           : '') +
-      '</div>';
+      '</div>' +
+      /* v35: 이메일이 있는 일행은 메일 앱으로 바로 초대 (정적 앱이라 서버 발송 대신 mailto:) */
+      (m.email ? '<div class="mem-mail-row">' +
+        '<button type="button" class="btn btn-ghost xs" data-action="invite-mail" data-id="' + UI.esc(m.id) + '">' +
+          UI.icon('share', 13) + '초대 메일</button>' +
+        '<button type="button" class="btn btn-ghost xs" data-action="copy-invite" data-id="' + UI.esc(m.id) + '">' +
+          UI.icon('copy', 13) + '문구 복사</button>' +
+        (inviteReady ? '' : '<span class="tiny muted">실시간 공유를 켜면 링크가 들어가요</span>') +
+      '</div>' : '');
     }).join('');
   }
   function refreshMemRows() {
@@ -460,6 +469,42 @@
     if (!r.ok) { UI.toast(r.error); return; }
     refreshMemRows();
     UI.toast('일행에서 뺐어요');
+  };
+
+  /** 이 일행에게 보낼 초대 문구 (초대 링크는 실시간 공유 중일 때만 들어간다) */
+  function mailFor(trip, member) {
+    var url = Store.inviteCodeOf(trip) ? shareUrl(trip) : '';
+    return Core.inviteMail(trip, url, member && member.email, member && member.name);
+  }
+  /** v35: 메일 앱을 열어 초대 링크·문구를 채운다 (정적 앱 — 서버 발송 없이 사용자가 보낸다) */
+  A['invite-mail'] = function (el) {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    var id = el.getAttribute('data-id');
+    var m = (trip.members || []).filter(function (x) { return x.id === id; })[0];
+    if (!m || !m.email) { UI.toast('이메일이 없는 일행이에요 · 일행 관리에서 이메일을 넣어 주세요', 3200); return; }
+    if (!Store.inviteCodeOf(trip)) { UI.toast('실시간 공유를 켜면 초대 링크를 메일로 보낼 수 있어요', 3400); return; }
+    var mail = mailFor(trip, m);
+    try {
+      var a = document.createElement('a');
+      a.href = mail.mailto;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 0);
+    } catch (e) { try { root.location.href = mail.mailto; } catch (e2) {} }
+    UI.toast('메일 앱을 열었어요 · 보내기 전에 내용을 확인해 주세요', 3200);
+  };
+  /** v35: 같은 초대 문구를 복사한다 (메일 앱이 없을 때 붙여넣기용) */
+  A['copy-invite'] = function (el) {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    var id = el.getAttribute('data-id');
+    var m = (trip.members || []).filter(function (x) { return x.id === id; })[0];
+    if (!m) return;
+    if (!Store.inviteCodeOf(trip)) { UI.toast('실시간 공유를 켜면 초대 링크가 들어간 문구를 복사할 수 있어요', 3400); return; }
+    UI.copy(mailFor(trip, m).body);
   };
 
   /* ====================================================== 나는 누구인가요 */
@@ -989,7 +1034,10 @@
       '<div class="hintline">소요 시간을 넣으면 끝나는 시각을 보여 주고, 다음 일정까지 이동·여유 시간이 모자라면 알려 드려요.</div></div>';
     html += coordBoxHtml(dlg.picked);
     html += '<div class="form-row"><label class="fl">지도에 검색할 장소명 <span style="font-weight:500">(선택)</span></label>' +
-      '<input class="input" id="f_place" placeholder="비우면 일정 이름으로 검색해요" maxlength="60" value="' + UI.esc(item ? (item.place || '') : '') + '"></div>';
+      '<input class="input" id="f_place" placeholder="비우면 일정 이름으로 검색해요" maxlength="60" value="' + UI.esc(item ? (item.place || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="fl">영업시간 / 휴무 <span style="font-weight:500">(선택)</span></label>' +
+      '<input class="input" id="f_hours" placeholder="예: 10:00~21:00, 매주 월요일 휴무" maxlength="80" value="' + UI.esc(item ? (item.hours || '') : '') + '">' +
+      '<div class="hintline" id="hours-hint">' + D.hoursHintHtml(item ? (item.hours || '') : '', item ? (item.time || '') : autoTime, day) + '</div></div>';
     html += '<div class="form-row"><label class="fl">메모</label>' +
       '<textarea class="input" id="f_memo" placeholder="예약 시간, 팁, 챙길 것" maxlength="300">' + UI.esc(item ? (item.memo || '') : '') + '</textarea></div>';
     /* v33: 일정마다 플랜B(대체 장소) 하나 — 비워 두면 저장하지 않는다 */
@@ -1023,6 +1071,27 @@
     setTimeValue(Core.nextScheduleTime(tag, UI.val('f_day')));
     var badge = document.getElementById('tp-auto');
     if (badge) badge.classList.remove('hide');
+    D.refreshHoursHint();
+  };
+  /** v35: 영업시간 칸 아래 도움말 — 적은 값과 지금 일정 날짜·시각을 바로 견준다 */
+  D.hoursHintHtml = function (text, time, dayKey) {
+    var p = Core.parseOpenHours(text);
+    if (!p.raw) return '적어 두면 그 날 요일·시각이 휴무나 영업시간 밖일 때 일정 카드에 미리 알려 드려요.';
+    var iso = '';
+    try { iso = Core.dayInfo(dlg && dlg.trip, dayKey || (dlg && dlg.item && dlg.item.dayKey) || 'prep').date; } catch (e) {}
+    var st = Core.hoursStatus(text, iso, time);
+    var bits = ['<b>' + UI.esc(Core.hoursLabel(p)) + '</b>'];
+    if (st.warn) bits.push('<span style="color:#C0392B;font-weight:700">· ' + UI.esc(st.detail) + '</span>');
+    else if (st.state === 'notice') bits.push('<span style="color:#A9701A;font-weight:650">· ' + UI.esc(st.detail) + '</span>');
+    else if (st.state === 'ok') bits.push(time ? '· 일정 시각이 영업시간 안이에요' : '· 시간을 정하면 영업시간과 견줘 드려요');
+    return bits.join(' ');
+  };
+  /** 영업시간·날짜·시각 칸이 바뀌면 도움말만 다시 그린다 */
+  D.refreshHoursHint = function () {
+    if (!dlg || dlg.kind !== 'schedule') return;
+    var el = document.getElementById('hours-hint');
+    if (!el) return;
+    el.innerHTML = D.hoursHintHtml(UI.val('f_hours'), UI.val('f_time'), UI.val('f_day') || 'prep');
   };
 
   A['pl-mode'] = function (el) {
@@ -1191,6 +1260,7 @@
       lng: p ? Number(p.lng) : null,
       source: p ? (p.source || '') : '',
       memo: UI.val('f_memo').trim(),
+      hours: String(UI.val('f_hours') || '').trim().slice(0, 80),
       duration: Math.max(0, Math.min(1440, Math.round(Number(UI.val('f_dur')) || 0))),
       planB: planBOfForm(dlg && dlg.item ? dlg.item.planB : null)
     };
@@ -2243,8 +2313,19 @@
         '<button class="btn btn-primary" data-action="share-link">' + UI.icon('share', 18) + '링크 보내기</button></div>';
       html += '<div class="note mt12">링크를 받은 일행은 앱을 설치하지 않아도 브라우저에서 바로 열 수 있어요. ' +
         '필요한 설정이 앱에 들어 있어서 일행은 아무것도 설정하지 않아도 됩니다.</div>';
+      html += '<div class="hintline">' + UI.esc(UI.LOGIN_SHARE_RULE) + '</div>';
       html += '<div class="kv mt12"><span class="k">참여 중인 일행</span><span class="v">' +
         (trip.members || []).map(function (m) { return UI.esc(m.name); }).join(' · ') + '</span></div>';
+      /* v35: 이메일이 적힌 일행은 메일 앱으로 바로 초대할 수 있다 */
+      var mailMembers = (trip.members || []).filter(function (m) { return !!m.email; });
+      if (mailMembers.length) {
+        html += '<div class="form-row mt12"><label class="fl">이메일로 초대</label>' +
+          mailMembers.map(function (m) {
+            return '<button type="button" class="btn btn-ghost sm" style="width:100%;margin-bottom:6px" data-action="invite-mail" data-id="' + UI.esc(m.id) + '">' +
+              UI.icon('share', 15) + UI.esc(m.name + ' · ' + m.email) + '</button>';
+          }).join('') +
+          '<div class="hintline">메일 앱이 열리고 초대 링크와 문구가 채워져요 · 보내기 전에 내용를 확인해 주세요.</div></div>';
+      }
       html += '<div class="btn-row mt12"><button class="btn btn-ghost" data-action="manage-members">' +
         UI.icon('users', 18) + '일행 관리</button></div>';
       if (owner) {
@@ -2257,6 +2338,7 @@
       var cfgOk = !!Store.firebaseConfig();
       html += '<div class="note">지금은 <b>이 기기에만 저장</b>되는 상태예요. 일행과 실시간으로 함께 쓰려면 ' +
         '실시간 공유를 켜면 됩니다. Firebase는 이미 연결되어 있어 따로 설정할 것이 없어요.</div>';
+      html += '<div class="hintline">' + UI.esc(UI.LOGIN_SHARE_RULE) + '</div>';
       html += '<div class="card flat mt12" style="border:1px solid var(--line);padding:2px 14px">' +
         '<div class="kv"><span class="k">현재 모드</span><span class="v">로컬 저장</span></div>' +
         '<div class="kv"><span class="k">Firebase</span><span class="v">' +
@@ -2382,7 +2464,7 @@
     html += '<div class="section-title" style="margin-top:20px"><h2>계정 로그인</h2>' +
       '<span class="pill ' + (signed ? 'mint' : 'gray') + '">' + (signed ? UI.esc(TL.Auth.displayName()) + '님' : '게스트') + '</span></div>';
     html += '<div class="note">Google 또는 이메일로 로그인하면 <b>내 여행 목록이 계정에 저장</b>돼 다른 기기에서도 그대로 열려요. ' +
-      '여행 만들기·참여·일정·지출 등록도 로그인 후에 할 수 있어요.</div>';
+      UI.esc(UI.LOGIN_RULE) + '</div>';
     html += '<div class="btn-row mt8"><button class="btn btn-ghost sm" data-action="open-account">' +
       UI.icon(signed ? 'users' : 'google', 17) + (signed ? '계정 관리 · 로그아웃' : '로그인 · 계정') + '</button></div>';
     html += '<details class="mt12"><summary class="tiny muted" style="cursor:pointer">Firebase에서 로그인 켜기 (Google · 이메일)</summary>' +
@@ -2633,8 +2715,8 @@
     if (st) st.textContent = '확인 중…';
     Store.testFirebase(cfg).then(function (r) {
       var denied = !!(r && r.denied);
-      if (st) st.textContent = denied ? '정상 ✅ (로그인 필요)' : '정상 ✅';
-      UI.toast(denied ? 'Firebase 연결 정상 · 규칙이 비로그인 접근을 막고 있어요' : 'Firebase 연결 정상');
+      if (st) st.textContent = denied ? '정상 ✅ (로그인한 사람만 접속)' : '정상 ✅';
+      UI.toast(denied ? 'Firebase 연결 정상 · 로그인한 사람만 열 수 있게 규칙이 막고 있어요' : 'Firebase 연결 정상');
     }).catch(function (e) {
       if (st) st.textContent = '실패: ' + (e.code || e.message || e);
       UI.toast('연결 실패 — 규칙/DB 생성을 확인해 주세요');

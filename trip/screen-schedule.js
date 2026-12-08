@@ -32,8 +32,44 @@
       '<span class="item">' + UI.icon('wallet', 15) + (t.total ? Core.won(t.total) : '지출 없음') + '</span>' +
       '<span class="item" style="margin-left:auto">' + UI.avatarsHtml(trip.members, 4) + '</span>' +
     '</div>' +
-    UI.peopleBarHtml(trip) + '</div>';
+    UI.peopleBarHtml(trip) + '</div>' +
+    S.departBanner(trip);
     return html;
+  };
+
+  /* ------------------------------------------- v35: 출발 전날(D-1) 안내 */
+  /** 이 여행·오늘 하루는 닫았는가 (기기에만 저장) */
+  S.departDismissed = function (trip) {
+    try {
+      return root.localStorage &&
+        root.localStorage.getItem('triplog.depart.' + trip.id + '.' + Core.todayISO()) === '1';
+    } catch (e) { return false; }
+  };
+  /** 여행 시작 하루 전·당일 상단 배너 — 체크리스트 미완료 수와 예약 확인으로 바로 간다 */
+  S.departBanner = function (trip) {
+    var b = Core.departureBanner(trip);
+    if (!b.show || S.departDismissed(trip)) return '';
+    return '<div class="dep-banner ' + b.kind + '" role="status" data-kind="' + b.kind + '">' +
+      '<span class="dep-ic" aria-hidden="true">' + (b.kind === 'd1' ? '🧳' : '✈️') + '</span>' +
+      '<span class="dep-tx"><b>' + UI.esc(b.title) +
+        (b.undone ? ' · 준비물 ' + b.undone + '개 남음' : '') + '</b>' +
+        '<small>' + UI.esc(b.sub) + '</small></span>' +
+      '<span class="dep-btns">' +
+        '<button type="button" class="btn xs btn-soft" data-action="tab" data-tab="check">체크리스트</button>' +
+        (b.reservations
+          ? '<button type="button" class="btn xs btn-ghost" data-action="open-reserve-dash">예약 ' + b.reservations + '건</button>'
+          : '') +
+        '<button type="button" class="icon-btn sm" data-action="dismiss-depart" aria-label="오늘은 이 안내 닫기">' + UI.icon('close', 14) + '</button>' +
+      '</span>' +
+    '</div>';
+  };
+  /** 오늘 하루만 이 안내를 닫는다 (내일이면 다시 뜬다) */
+  A['dismiss-depart'] = function () {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    try { root.localStorage.setItem('triplog.depart.' + trip.id + '.' + Core.todayISO(), '1'); } catch (e) {}
+    TL.App.render();
+    UI.toast('오늘은 이 안내를 다시 띄우지 않아요', 1800);
   };
 
   /** 상단 부제: 오프라인·동기화 상태 */
@@ -89,6 +125,49 @@
       '<span class="rb-tx"><b>전체 일정 보기</b><small>Day별 일정과 예약을 한 번에 · 인쇄/PDF 저장</small></span>' +
       '<span class="pill ' + (n ? 'mint' : 'blue') + '">' + (n ? n + '개' : '열기') + '</span>' +
     '</button>';
+  };
+
+  /* ------------------------------------- v35: 날씨·일출/일몰 카드 */
+  /**
+   * 그 날 날씨 카드 (Open-Meteo · weather.js).
+   * 좌표가 없거나 예보 범위 밖·아직 못 받았으면 조용한 안내 한 줄만 남기고 화면은 그대로 둔다.
+   */
+  S.weatherCard = function (trip, day, todayISO) {
+    if (!TL.Weather || !TL.Weather.state) return '';
+    var st = TL.Weather.state(trip, day, todayISO);
+    if (st.status === 'nogeo') {
+      return '<div class="wx-card quiet" data-state="nogeo">' +
+        '<span class="wx-ic" aria-hidden="true">🌤️</span>' +
+        '<span class="wx-tx"><b>날씨 · 출몰 시각</b>' +
+        '<small>일정에 장소를 넣으면 이 날 날씨와 일출·일몰을 보여 드려요</small></span></div>';
+    }
+    if (st.status === 'range') {
+      return '<div class="wx-card quiet" data-state="range">' +
+        '<span class="wx-ic" aria-hidden="true">🗓️</span>' +
+        '<span class="wx-tx"><b>' + UI.esc(Core.isoMDwd(st.target.date)) + ' 날씨</b>' +
+        '<small>예보는 16일 전부터 볼 수 있어요 · 가까워지면 자동으로 채워집니다</small></span></div>';
+    }
+    if (!st.day) {
+      var offline = false;
+      try { offline = root.navigator && root.navigator.onLine === false; } catch (e) {}
+      return '<div class="wx-card quiet" data-state="none">' +
+        '<span class="wx-ic" aria-hidden="true">' + (offline ? '📴' : '⏳') + '</span>' +
+        '<span class="wx-tx"><b>' + UI.esc(Core.isoMDwd(st.target.date)) + ' 날씨</b>' +
+        '<small>' + (offline ? '오프라인이라 날씨를 못 받았어요 · 연결되면 자동으로 채워집니다'
+          : '이 날 날씨를 아직 받지 못했어요 · 연결되면 자동으로 채워집니다') + '</small></span></div>';
+    }
+    var d = st.day;
+    var bits = [];
+    if (d.pop != null) bits.push('강수 ' + Math.round(d.pop) + '%');
+    var sun = Core.sunLine(d);
+    if (sun) bits.push(sun);
+    var temp = Core.tempLine(d);
+    return '<div class="wx-card' + (st.status === 'stale' ? ' stale' : '') + '" data-date="' + UI.esc(st.target.date) + '">' +
+      '<span class="wx-ic" aria-hidden="true">' + UI.esc(d.emoji || '🌡️') + '</span>' +
+      '<span class="wx-tx"><b>' + UI.esc((d.label || '날씨') + (temp ? ' · ' + temp : '')) + '</b>' +
+        '<small>' + UI.esc(bits.join(' · ')) + '</small></span>' +
+      '<span class="wx-day">' + UI.esc(Core.isoMDwd(st.target.date)) + '</span>' +
+    '</div>';
   };
 
   /* --------------------------------------------------------- 동선 지도 */
@@ -251,6 +330,7 @@
     html += S.reserveDashBar(trip);
     html += S.overviewBar(trip);
     html += S.dayChips(trip, day, 'pick-day');
+    if (day !== 'prep') html += S.weatherCard(trip, day);
     html += S.bufferRow(trip, buffer);
     html += '<div class="row between" style="margin:14px 2px 6px">' +
       '<span class="tiny muted">' + Core.daySubLabel(trip, day) + '</span>' +
@@ -270,6 +350,23 @@
         '<span><b>시간이 겹치는 일정 ' + pairs.length + '쌍</b> — ' +
         pairs.map(function (p) { return p.aTime + ' ' + p.aTitle + ' / ' + p.bTime + ' ' + p.bTitle; }).join(', ') +
         '<br><small>저장은 그대로 되었어요. 시간을 조정해 보세요.</small></span></div>';
+    }
+
+    /* v35: 영업시간·휴무와 일정 날짜/시각이 어긋난 일정 */
+    var dayISO = Core.dayInfo(trip, day).date;
+    var hoursIssues = [];
+    items.forEach(function (it) {
+      if (!it.hours) return;
+      var hs = Core.hoursStatus(it.hours, dayISO, it.time);
+      if (hs.warn) hoursIssues.push({ it: it, detail: hs.detail, label: hs.label });
+    });
+    if (hoursIssues.length) {
+      html += '<div class="warn-bar hours">' + UI.icon('bell', 16) +
+        '<span><b>영업시간·휴무를 확인할 일정 ' + hoursIssues.length + '개</b><br>' +
+        hoursIssues.map(function (x) {
+          return '<small>' + UI.esc((x.it.time ? x.it.time + ' ' : '') + x.it.title) + ' — ' + UI.esc(x.detail) + '</small>';
+        }).join('<br>') +
+        '<br><small>방문 시간을 옮기거나 다른 날로 보내 보세요. 저장은 그대로 되었어요.</small></span></div>';
     }
 
     if (tights.length) {
@@ -335,6 +432,8 @@
       : '<span class="tl-time none">시간 미정</span>';
     var geo = Core.hasGeo(it);
     var planB = Core.planBHas(it.planB) ? it.planB : null;
+    /* v35: 영업시간·휴무 — 적어 둔 일정만 확인한다 */
+    var hs = it.hours ? Core.hoursStatus(it.hours, Core.dayInfo(trip, it.dayKey || 'prep').date, it.time) : { state: 'none' };
     return '<div class="tl-item cat-' + cat.key + (overlap ? ' overlap' : '') + (tightGap ? ' tight' : '') + '" data-id="' + UI.esc(it.id) + '">' +
       '<div class="tl-badge">' + n + '</div>' +
       '<div class="tl-card">' +
@@ -347,6 +446,9 @@
         (it.address ? '<div class="tl-addr">' + UI.esc(it.address) + '</div>' : '') +
         (it.memo ? '<div class="tl-memo">' + UI.esc(it.memo) + '</div>' : '') +
         (planB ? '<div class="tl-planb">' + UI.icon('swap', 12) + '<span>플랜B · ' + UI.esc(Core.planBName(planB)) + '</span></div>' : '') +
+        (hs.state !== 'none' && hs.label ? '<div class="tl-hours">' + UI.icon('clock', 12) + '영업 ' + UI.esc(hs.label) + '</div>' : '') +
+        (hs.warn ? '<div class="tl-warn hours">' + UI.icon('bell', 12) + UI.esc(hs.detail) + '</div>' : '') +
+        (hs.state === 'notice' ? '<div class="tl-hours notice">' + UI.icon('bell', 12) + UI.esc(hs.detail) + '</div>' : '') +
         (overlap ? '<div class="tl-warn">' + UI.icon('clock', 12) + '시간이 겹쳐요</div>' : '') +
         (tightGap ? '<div class="tl-warn tight">' + UI.icon('clock', 12) + '앞 일정에서 이동 ' + Core.durLabel(tightGap.travelMin) + ' + 여유를 넣으면 ' + Core.durLabel(-tightGap.slackMin) + ' 모자라요</div>' : '') +
         (gap && gap.travelMin > 0 && !gap.tight ? '<div class="tl-travel">' + UI.icon('swap', 12) + '다음 일정까지 이동 약 ' + Core.durLabel(gap.travelMin) + (gap.road ? ' · 도로' : ' · 직선 추정') + '</div>' : '') +

@@ -4,6 +4,7 @@
   var TL = (root.TL = root.TL || {});
   var Core = TL.Core, Store = TL.Store, UI = TL.UI;
   var S = (TL.Screens = TL.Screens || {});
+  var A = (TL.Actions = TL.Actions || {});
 
   /* v33: 출발 전 체크리스트 템플릿 — 국내여행 / 해외여행을 한 번에 불러온다 */
   S.CHECK_TEMPLATES = {
@@ -63,6 +64,8 @@
       (items.length ? '' : '<div class="hintline">국내·해외 기본 준비물 목록을 불러와서 하나씩 체크해 보세요.</div>') +
     '</div>';
 
+    html += S.travelInfoCard(trip);
+
     if (!items.length) {
       html += '<div class="empty" style="margin-top:14px">' +
         '<div class="emo">🎒</div><h3>준비물을 챙겨볼까요</h3>' +
@@ -113,5 +116,50 @@
     }
     html += '</div>';
     return html;
+  };
+  /* --------------------------- v35: 여행 보조 정보 (시차·전압·긴급연락처·로밍) */
+  /** 여행지 기준 시차·전압·로밍 체크·주요 긴급연락처 + 내 메모 (체크리스트 탭 상단) */
+  S.travelInfoCard = function (trip) {
+    if (!trip) return '';
+    var info = Core.travelInfo(trip);
+    var notes = String(trip.travelNotes || '');
+    function row(k, v, cls) {
+      return '<div class="tv-row' + (cls ? ' ' + cls : '') + '"><span class="k">' + UI.esc(k) + '</span>' +
+        '<span class="v">' + UI.esc(v) + '</span></div>';
+    }
+    var html = '<div class="card pad mt12 tv-card">' +
+      '<div class="tv-head">' + UI.icon('globe', 16) +
+        '<b>여행 보조 정보</b>' +
+        '<span class="pill gray">' + UI.esc(info.destination || info.place || '여행지') + '</span>' +
+      '</div>' +
+      '<div class="tv-rows">' +
+        row('시차', info.tzText) +
+        row('전압·플러그', info.voltText) +
+      '</div>' +
+      '<div class="tv-sub">' + UI.icon('bell', 13) + '로밍 체크</div>' +
+      '<ul class="tv-list">' + info.roaming.map(function (t) {
+        return '<li>' + UI.esc(t) + '</li>';
+      }).join('') + '</ul>' +
+      '<div class="tv-sub">' + UI.icon('users', 13) + '긴급연락처</div>' +
+      '<div class="tv-tels">' + info.emergency.map(function (e) {
+        return '<a class="tv-tel" href="tel:' + UI.esc(String(e.tel).replace(/[^0-9+]/g, '')) + '">' +
+          '<span class="k">' + UI.esc(e.label) + '</span><b>' + UI.esc(e.tel) + '</b>' +
+          (e.note ? '<small>' + UI.esc(e.note) + '</small>' : '') + '</a>';
+      }).join('') + '</div>' +
+      '<div class="hintline">나라별 대표값을 참고로 보여 줘요 · 출국 전 외교부 해외안전여행(<a href="' + UI.esc(info.safeUrl) + '" target="_blank" rel="noopener">0404.go.kr</a>)에서 한 번 더 확인해 주세요.</div>' +
+      '<div class="tiny" style="font-weight:750;margin:14px 0 6px">내 여행 메모</div>' +
+      '<textarea class="input" id="tv-notes" maxlength="300" placeholder="예: 숙소 조식 7시, 유심은 공항 1층에서">' + UI.esc(notes) + '</textarea>' +
+      '<button class="btn btn-ghost sm mt8" data-action="save-travel-notes" style="width:100%">메모 저장</button>' +
+    '</div>';
+    return html;
+  };
+  /** 여행 메모 저장 (여행 문서에 저장돼 다른 기기와도 이어져요) */
+  A['save-travel-notes'] = function () {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    if (!UI.requireLogin('로그인하면 메모를 저장할 수 있어요')) return;
+    var v = String(UI.val('tv-notes') || '').trim().slice(0, 300);
+    Store.updateTrip(trip.id, { travelNotes: v });
+    UI.toast(v ? '여행 메모를 저장했어요' : '여행 메모를 비웠어요');
   };
 })(typeof window !== 'undefined' ? window : globalThis);

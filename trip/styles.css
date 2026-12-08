@@ -1025,3 +1025,70 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .bk-foot{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
 .bk-foot .btn.xs{height:28px;font-size:11px;padding:0 9px}
 .res-fields{margin-top:4px}
+
+/* ===================================================== v35: 여행자 필수 정보 */
+/* -------- 날씨·일출/일몰 카드 */
+.wx-card{display:flex;align-items:center;gap:10px;margin:10px 0 0;padding:10px 12px;
+  border-radius:13px;border:1px solid #DCE9FB;background:linear-gradient(120deg,#F2F7FF,#EFFCFA);
+  box-shadow:0 2px 10px rgba(30,72,140,.05)}
+.wx-card .wx-ic{flex:none;font-size:22px;line-height:1;width:34px;height:34px;border-radius:11px;
+  background:#fff;display:grid;place-items:center;box-shadow:0 2px 8px rgba(30,72,140,.08)}
+.wx-card .wx-tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.wx-card .wx-tx b{font-size:13.5px;font-weight:800;letter-spacing:-.2px}
+.wx-card .wx-tx small{font-size:11px;font-weight:650;color:var(--sub);margin-top:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wx-card .wx-day{flex:none;font-size:10.5px;font-weight:750;color:#3A6BC4;background:#fff;
+  border-radius:8px;padding:4px 7px}
+.wx-card.quiet{background:#F7F9FD;border-color:#E9EEF7;box-shadow:none}
+.wx-card.quiet .wx-ic{background:#fff;box-shadow:none;font-size:18px}
+.wx-card.quiet .wx-tx b{font-weight:750;color:var(--ink-2);font-size:12.5px}
+.wx-card.stale .wx-day{color:#A9701A;background:#FFF6E5}
+
+/* -------- 일정 카드의 영업시간/휴무 */
+.tl-hours{display:inline-flex;align-items:center;gap:4px;margin-top:6px;height:22px;padding:0 8px;
+  border-radius:6px;background:#F1F4F9;color:var(--sub);font-size:10.5px;font-weight:700}
+.tl-hours svg{width:12px;height:12px}
+.tl-hours.notice{background:#FFF6E5;color:#A9701A}
+.tl-warn.hours{background:#FFF3E4;color:#B4600B}
+.warn-bar.hours{background:#FFF8EC;border-color:#FFE4BC;color:#8A5200}
+.warn-bar.hours svg{color:#C97A0A}
+.warn-bar.hours small{color:#A97630}
+
+/* -------- 출발 전날(D-1)·당일 배너 */
+.dep-banner{display:flex;align-items:center;gap:10px;margin:10px 14px 0;padding:11px 12px;
+  border-radius:14px;border:1px solid #CFE3FF;background:linear-gradient(125deg,#EAF3FF,#E8FBF7);
+  box-shadow:0 4px 14px rgba(40,90,170,.08);flex-wrap:wrap}
+.dep-banner.dday{border-color:#C8EEE4;background:linear-gradient(125deg,#E4FAF6,#EFF7FF)}
+.dep-banner .dep-ic{flex:none;font-size:19px;line-height:1;width:32px;height:32px;border-radius:10px;
+  background:#fff;display:grid;place-items:center}
+.dep-banner .dep-tx{flex:1;min-width:150px;display:flex;flex-direction:column}
+.dep-banner .dep-tx b{font-size:13px;font-weight:800;letter-spacing:-.2px}
+.dep-banner .dep-tx small{font-size:11px;color:var(--sub);font-weight:650;margin-top:2px;line-height:1.4}
+.dep-banner .dep-btns{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.dep-banner .dep-btns .btn.xs{height:30px;font-size:11.5px;padding:0 9px}
+
+/* -------- 여행 보조 정보 카드 (체크리스트 탭) */
+.tv-card .tv-head{display:flex;align-items:center;gap:7px;margin-bottom:9px;font-size:14px}
+.tv-card .tv-head svg{color:#0F8C7C;flex:none}
+.tv-card .tv-head b{font-weight:800;letter-spacing:-.2px;flex:1;min-width:0}
+.tv-rows{display:flex;flex-direction:column;gap:7px}
+.tv-row{display:flex;gap:9px;font-size:12.5px;line-height:1.5;align-items:flex-start}
+.tv-row .k{flex:none;width:74px;font-weight:750;color:var(--sub);font-size:11.5px;padding-top:1px}
+.tv-row .v{flex:1;min-width:0;font-weight:650;color:var(--ink-2);word-break:keep-all}
+.tv-sub{display:flex;align-items:center;gap:5px;margin:14px 0 6px;font-size:11.5px;font-weight:800;color:var(--ink-2)}
+.tv-sub svg{color:#0F8C7C;flex:none}
+.tv-list{margin:0;padding-left:16px;font-size:11.5px;color:var(--sub);line-height:1.6;font-weight:650}
+.tv-list li{margin:1px 0}
+.tv-tels{display:flex;gap:6px;flex-wrap:wrap}
+.tv-tel{display:flex;flex-direction:column;gap:1px;padding:7px 10px;border-radius:10px;
+  background:#F4F8FF;border:1px solid #E1EBFA;color:var(--ink-2);min-width:0}
+.tv-tel .k{font-size:10.5px;font-weight:750;color:var(--sub)}
+.tv-tel b{font-size:13px;font-weight:800;color:#2A74DB;letter-spacing:-.2px}
+.tv-tel small{font-size:9.5px;color:var(--sub-2);font-weight:650}
+.tv-card textarea.input{min-height:74px}
+.tv-card .hintline a{font-weight:700}
+
+/* -------- 일행 관리: 이메일 초대 줄 */
+.mem-mail-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 2px 8px 46px}
+.mem-mail-row .btn.xs{height:28px;font-size:11px;padding:0 9px}
+.mem-mail-row .tiny{font-size:10.5px}
