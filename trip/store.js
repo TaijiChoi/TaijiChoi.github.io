@@ -319,7 +319,10 @@
     if (!uid) return 0;
     var n = 0;
     state.trips.forEach(function (t) {
-      if (!t || t.ownerUid || t.sample) return;
+      if (!t || t.ownerUid || t.sample) return;   // v37: 이미 방장이 있는 방은 누구도 가져가지 않는다
+      /* v37: 초대받아 들어온 사본(remote_<코드>)은 내가 만든 방이 아니다 —
+         남의 방 방장 기록(ownerUid)을 가져가지 않는다. */
+      if (/^remote_/.test(String(t.id || ''))) return;
       // 예전 공유 방(방장·계정 연결이 하나도 없는 방)도 이 계정 것으로 정리한다
       var legacyRoom = !!t.remoteCode && !(t.members || []).some(function (m) { return m.uid || m.email; });
       if (t.remoteCode && !t.createdHere && !legacyRoom) return;
@@ -426,6 +429,17 @@
     var trip = Store.trip(id);
     if (!trip) return null;
     if (!canTouch(trip)) return null;
+    /* v37: 방장·일행 명단·초대 코드처럼 권한을 정하는 값은 방장만 바꾼다.
+       일반 일행이 ownerUid를 자기 계정으로 바꾸면 방을 통째로 가져갈 수 있었다. */
+    var guarded = ['ownerUid', 'ownerEmail', 'members', 'memberUids', 'pendingEmails',
+      'remoteCode', 'inviteCode', 'inviteCodeAt', 'inviteCodeBy'];
+    var touchesGuard = Object.keys(patch).some(function (k) { return guarded.indexOf(k) >= 0; });
+    // 공유 방이 아닌 '이 기기에만 있는' 예전 여행은 방장 기록이 없어도 그대로 고칠 수 있다
+    var deviceOnly = !trip.remoteCode;
+    if (touchesGuard && !Core.canManageMembers(trip, currentUser()) && !deviceOnly) {
+      stateError = 'notowner';
+      return null;
+    }
     Object.keys(patch).forEach(function (k) {
       if (k === 'id') return;
       if (k === 'members' || k === 'rates') trip[k] = patch[k];
@@ -473,7 +487,7 @@
     notify();
   }
 
-  var META_FIELDS = ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'members', 'rates', 'ratesUpdatedAt', 'ownerUid', 'ownerEmail', 'inviteCode', 'memberUids', 'pendingEmails', 'bufferMin', 'budgetKRW', 'travelNotes'];   // v35: 여행 메모도 다른 기기와 이어진다
+  var META_FIELDS = ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'members', 'rates', 'ratesUpdatedAt', 'ownerUid', 'ownerEmail', 'inviteCode', 'memberUids', 'pendingEmails', 'memberLinks', 'bufferMin', 'budgetKRW', 'travelNotes'];   // v35: 여행 메모도 다른 기기와 이어진다
   /** 메타 문서에 실어 보낼 값. keys를 주면 그 항목만 담는다(merge 쓰기라 나머지 필드는 그대로 남는다). */  function metaPayload(trip, keys) {
     var use = Array.isArray(keys) && keys.length ? keys.slice() : META_FIELDS.slice();
     /* v32: 일행 목록이 바뀌면 접근 명단도 함께 보낸다 — 방장이 이메일만 적어 둔 일행(pendingEmails)이
@@ -481,6 +495,7 @@
     if (use.indexOf('members') >= 0) {
       if (use.indexOf('memberUids') < 0) use.push('memberUids');
       if (use.indexOf('pendingEmails') < 0) use.push('pendingEmails');
+      if (use.indexOf('memberLinks') < 0) use.push('memberLinks');
     }
     var out = {};
     use.forEach(function (k) {
@@ -491,6 +506,7 @@
       /* v32: 저장소 규칙이 보는 접근 명단 — 방장 + 계정이 연결된 일행, 이메일만 적힌 일행 */
       else if (k === 'memberUids') out.memberUids = Core.memberUidsOf(trip);
       else if (k === 'pendingEmails') out.pendingEmails = Core.pendingEmailsOf(trip);
+      else if (k === 'memberLinks') out.memberLinks = Core.memberLinksOf(trip);
       // v24: 방장 계정은 값이 있을 때만 싣는다 — 빈 값으로 다른 기기의 방장 기록을 지우지 않는다
       else if (k === 'ownerUid' || k === 'ownerEmail') { if (trip[k]) out[k] = k === 'ownerEmail' ? String(trip[k]).trim().toLowerCase() : String(trip[k]); }
       // v28: 지금 유효한 초대 코드 (방 문서 코드와 다를 수 있다 — 재발급 때 바뀐다)
@@ -804,7 +820,7 @@
       var dirty0 = false;
       if (!found.uid) { found.uid = acct.uid; dirty0 = true; }
       if (!found.email && acct.email) { found.email = String(acct.email).toLowerCase(); dirty0 = true; }
-      if (dirty0) { pushMeta(trip, ['members']); notify(); }
+      if (dirty0) { linkSelf(trip, found, acct); notify(); }
       return found;
     }
     ms.forEach(function (m) { if (!found && Core.memberMatches(m, acct)) found = m; });
@@ -813,7 +829,7 @@
       if (!found.uid) { found.uid = acct.uid; dirty = true; }
       if (!found.email && acct.email) { found.email = String(acct.email).toLowerCase(); dirty = true; }
       if (dirty) { // 방장 몫인 일행 목록에 내 계정만 얹는다 (이름은 건드리지 않는다)
-        pushMeta(trip, ['members']);
+        linkSelf(trip, found, acct);
         notify();
       }
       return found;
@@ -827,10 +843,36 @@
     var m = { id: Core.uid('m'), name: name, uid: acct.uid };
     if (acct.email) m.email = String(acct.email).toLowerCase();
     trip.members = ms.concat([m]);
-    pushMeta(trip, ['members']);
+    if (Core.canManageMembers(trip, acct)) pushMeta(trip, ['members']);
+    else {
+      /* v37: 방장이 아닌 일행은 일행 목록을 고칠 수 없다 — 내 자리 한 명 추가만 올리고,
+         계정 연결은 memberLinks(내 키)로 남긴다 */
+      pushMemberAppend(trip);
+      pushMemberLink(trip, acct.uid, m.id);
+    }
     notify();
     return m;
   };
+  /** 방장이 아닌 일행이 '내 자리' 한 명만 더할 때 members 배열만 올린다 (규칙: 한 명 추가만 허용) */
+  function pushMemberAppend(trip) {
+    var room = normalizeCode(trip && trip.remoteCode);
+    if (!room || !fs || !db) return false;
+    if (!conn || conn.code !== room || !conn.metaReady) { trip.metaDirty = true; save(); return false; }
+    var ref = fs.doc(db, 'trips', room);
+    authRetry(function () {
+      return (typeof fs.updateDoc === 'function')
+        ? fs.updateDoc(ref, { members: trip.members || [] })
+        : fs.setDoc(ref, { members: trip.members || [] }, { merge: true });
+    }).then(function () {}, function (e) { reportError(e); });
+    return true;
+  }
+  /** 일행 한 명에 내 계정을 연결하고 저장 경로를 고른다 (방장=일행 목록, 일행=내 연결만) */
+  function linkSelf(trip, member, acct) {
+    if (!trip || !member || !acct) return false;
+    if (Core.canManageMembers(trip, acct)) { pushMeta(trip, ['members']); return true; }
+    pushMemberLink(trip, acct.uid, member.id);
+    return true;
+  }
   Store.linkMe = function (tripId, memberId) {
     if (!Store.canWrite()) { denyLogin(); return null; }
     var trip = Store.trip(tripId);
@@ -845,9 +887,41 @@
     var dirty = false;
     if (!target.uid) { target.uid = acct.uid; dirty = true; }
     if (!target.email && acct.email) { target.email = String(acct.email).toLowerCase(); dirty = true; }
-    if (dirty) { pushMeta(trip, ['members']); notify(); }
+    if (dirty) {
+      /* v37: 일행 목록(members)은 방장만 바꿀 수 있다. 방장이 아닌 일행은 자기 계정 → 일행 id
+         연결(memberLinks)만 남긴다 — 그래야 다른 기기도 '누가 어느 일행인지'를 맞춘다. */
+      if (Core.canManageMembers(trip, acct)) pushMeta(trip, ['members']);
+      else pushMemberLink(trip, acct.uid, memberId);
+      notify();
+    }
     return target;
   };
+  /** v37: 내 계정 → 일행 id 연결을 방 문서에 쓴다 (내 키만 · 규칙이 자기 키만 허용) */
+  function pushMemberLink(trip, uid, memberId) {
+    var room = normalizeCode(trip && trip.remoteCode);
+    if (!room || !uid || !memberId) return Promise.resolve(false);
+    if (!trip.memberLinks || typeof trip.memberLinks !== 'object') trip.memberLinks = {};
+    trip.memberLinks[String(uid)] = String(memberId);
+    if (!conn || conn.code !== room || !conn.metaReady) { trip.metaDirty = true; save(); return Promise.resolve(false); }
+    var fsMod = fs;                                   // 연결이 살아 있으면 라이브러리도 이미 불러와 있다
+    if (!fsMod || !db) return Promise.resolve(false);
+    var ref = fsMod.doc(db, 'trips', room);
+    var write = authRetry(function () {
+      if (typeof fsMod.updateDoc === 'function') {
+        var patch = {};
+        patch['memberLinks.' + String(uid)] = String(memberId);
+        return fsMod.updateDoc(ref, patch);           // 내 키 하나만 (규칙: memberLinks 차이 = 내 uid)
+      }
+      var mp = {};
+      mp[String(uid)] = String(memberId);
+      return fsMod.setDoc(ref, { memberLinks: mp }, { merge: true });
+    });
+    return withTimeout(write, 12000, 'link-timeout').then(function () { return true; }, function (e) {
+      reportError(e);
+      return false;
+    });
+  }
+  Store.pushMemberLink = pushMemberLink;
   Store.removeMember = function (tripId, memberId) {
     if (!Store.canWrite()) { denyLogin(); return { ok: false, error: '로그인이 필요해요', needLogin: true }; }
     var trip = Store.trip(tripId);
@@ -881,12 +955,11 @@
       touchedChecks.forEach(function (c) { remoteWrite(trip, [trip.remoteCode, 'checklist', c.id], stripId(c)); });
     }
     if (removed.name && state.nickname === removed.name) state.nickname = '';
-    /* v32: 뺀 일행의 계정은 저장소 접근 명단(memberUids)에서도 지운다 — 남겨 두면 계속 읽고 쓸 수 있다 */
-    if (removed.uid) {
-      var uidGone = String(removed.uid);
-      trip.memberUids = (Array.isArray(trip.memberUids) ? trip.memberUids : []).filter(function (u) { return String(u) !== uidGone; });
-      dropClaimsOf(trip, uidGone);
-    }
+    /* v37: 뺀 일행의 계정은 저장소 접근 명단(memberUids)에서도 지운다 — 남겨 두면 계속 읽고 쓸 수 있다.
+       기기에 남은 옛 명단(cache)을 그대로 두지 않고, 지금 일행 목록으로 명단을 다시 만든다. */
+    if (removed.uid && trip.memberLinks && typeof trip.memberLinks === 'object') delete trip.memberLinks[String(removed.uid)];
+    trip.memberUids = Core.memberUidsOf(trip);
+    if (removed.uid) dropClaimsOf(trip, String(removed.uid));
     pushMeta(trip, ['members']);
     notify();
     return { ok: true, name: removed.name, moved: moved };
@@ -1041,11 +1114,12 @@
     return null;
   };
   Store.remove = function (tripId, coll, id) {
-    if (!Store.canWrite()) { denyLogin(); return; }
+    if (!Store.canWrite()) { denyLogin(); return false; }
     var trip = Store.trip(tripId);
-    if (!trip) return;
-    if (!canTouch(trip)) return;
+    if (!trip) return false;
+    if (!canTouch(trip)) return false;
     var gone = collOf(trip, coll).filter(function (x) { return x.id === id; })[0];
+    if (!gone) return false;   // v37: 없는 항목은 '지웠다'고 답하지 않는다 (실패를 화면이 알 수 있게)
     trip.data[coll] = collOf(trip, coll).filter(function (x) { return x.id !== id; });
     // 지운 id를 기록해 두면 캐시·예전 스냅샷이 같은 항목을 다시 실어 와도 목록에 돌아오지 않는다
     markDeleted(trip, coll, id);
@@ -1068,6 +1142,7 @@
       }).forEach(function (it, i) { it.order = i; });
     }
     notify();
+    return true;
   };
   function stripId(it) {
     var o = Object.assign({}, it);
@@ -1875,6 +1950,18 @@
           /* v32: 저장소 규칙이 보는 접근 명단도 서버 값으로 맞춘다 (내가 쓴 값이 늦게 덮어쓰지 않게) */
           if (Array.isArray(m.memberUids)) trip.memberUids = m.memberUids.map(String).filter(Boolean);
           else if (!Array.isArray(trip.memberUids)) trip.memberUids = [];
+          /* v37: 일행 계정 연결(uid → 일행 id) — 방장이 아닌 일행은 자기 키만 쓸 수 있고,
+             모든 기기가 이 연결로 '누가 어느 일행인지'를 맞춘다 */
+          if (m.memberLinks && typeof m.memberLinks === 'object' && !Array.isArray(m.memberLinks)) {
+            trip.memberLinks = m.memberLinks;
+            (trip.members || []).forEach(function (mm) {
+              if (!mm || mm.uid) return;
+              Object.keys(m.memberLinks).forEach(function (u) {
+                if (mm.uid || !u) return;
+                if (String(m.memberLinks[u]) === String(mm.id)) mm.uid = String(u);
+              });
+            });
+          }
           if (Array.isArray(m.pendingEmails)) trip.pendingEmails = m.pendingEmails.map(String).filter(Boolean);
           /* v33: 일정 간 여유·목표 예산도 서버 값으로 맞춘다 (다른 기기에서 정한 값을 이 기기도 쓴다) */
           if (m.bufferMin !== undefined && m.bufferMin !== null && m.bufferMin !== '' && isFinite(Number(m.bufferMin))) trip.bufferMin = Number(m.bufferMin);
@@ -1898,7 +1985,9 @@
               if (linked && !linked.uid) {
                 linked.uid = acct.uid;
                 if (!linked.email && acct.email) linked.email = String(acct.email).toLowerCase();
-                pushMeta(trip, ['members']);
+                /* v37: 방장이면 일행 목록에 바로 적고, 아니면 자기 연결(memberLinks)만 남긴다 */
+                if (Core.canManageMembers(trip, acct)) pushMeta(trip, ['members']);
+                else pushMemberLink(trip, acct.uid, linked.id);
               }
             }
           } catch (e) {}
@@ -2094,6 +2183,13 @@
     });
   };
 
+  /** v37: 지금 붙어 있는 실시간 연결을 닫는다 (홈으로 나가거나 다른 여행으로 옮길 때) */
+  Store.closeRemote = function () {
+    var had = !!conn;
+    connectingTrip = '';
+    if (had) closeConn();
+    return had;
+  };
   Store.openRemote = function (tripId) {
     var trip = Store.trip(tripId);
     if (!trip || !trip.remoteCode) return Promise.resolve(null);
@@ -2223,8 +2319,17 @@
       // 메타는 방 문서의 첫 스냅샷을 받은 뒤에만 올린다 (기기 캐시로 방 정보를 덮어쓰지 않게)
       if (conn && conn.code === trip.remoteCode && conn.metaReady) {
         trip.metaDirty = false;
-        remoteWrite(trip, [trip.remoteCode], metaPayload(trip), { mustExist: true });
+        /* v37: 방장이 아니면 권한을 정하는 값(일행·명단·초대 코드)은 보내지 않는다 — 규칙이 거절한다 */
+        var keys = Core.canManageMembers(trip, currentUser()) ? null
+          : ['name', 'destination', 'startDate', 'endDate', 'baseCurrency', 'rates', 'ratesUpdatedAt', 'bufferMin', 'budgetKRW', 'travelNotes'];
+        remoteWrite(trip, [trip.remoteCode], metaPayload(trip, keys), { mustExist: true });
         n++;
+        /* v37: 방장이 아닌 일행의 계정 연결(memberLinks)은 따로 올린다 (내 키 하나) */
+        if (!Core.canManageMembers(trip, currentUser())) {
+          var meLink = Core.whoOf(currentUser());
+          var linkTo = (meLink.uid && trip.memberLinks) ? String(trip.memberLinks[meLink.uid] || '') : '';
+          if (linkTo) pushMemberLink(trip, meLink.uid, linkTo);
+        }
       }
     }
     return n;
@@ -2820,11 +2925,16 @@
     var q = new URLSearchParams(search || '');
     var cfgRaw = q.get('cfg');
     if (cfgRaw) {
+      /* v37: 링크에 담긴 ?cfg= 로 임의의 Firebase 프로젝트를 끼워 넣지 못하게 한다.
+         기본 프로젝트(triplog-c4921)와 다른 projectId가 오면 통째로 무시한다 —
+         그대로 받아들였으면 열어 준 링크 하나로 이 기기의 여행이 남의 DB로 흘러갈 수 있었다. */
       try {
         var json = JSON.parse(Core.b64urlDecode(cfgRaw));
-        if (json && json.projectId) {
-          // 링크에 담긴 설정이 기본 프로젝트와 같으면 내 설정으로 저장하지 않는다
-          state.firebase = Store.isDefaultConfig(json) ? null : json;
+        if (json && json.projectId === DEFAULT_FIREBASE.projectId) {
+          // 기본 프로젝트면 저장할 것이 없다 (링크로는 어떤 설정도 바꾸지 않는다 — 설정 화면에서만)
+          state.firebase = null;
+        } else if (json && json.projectId) {
+          try { console.warn('[triplog] 기본 프로젝트가 아닌 cfg 링크는 무시합니다'); } catch (e) {}
         }
       } catch (e) { /* 무시 */ }
     }

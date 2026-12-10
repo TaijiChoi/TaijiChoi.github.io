@@ -88,11 +88,22 @@
   Core.pad = pad;
   Core.iso = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   Core.todayISO = function () { return Core.iso(new Date()); };
+
+  /** 'YYYY-MM-DD' → Date. 달력에 없는 날짜(2026-02-30)는 다음 달로 굴리지 않고 null */
   Core.parse = function (isoStr) {
     if (!isoStr) return null;
-    var p = String(isoStr).split('-').map(Number);
-    if (p.length < 3 || !p[0]) return null;
-    return new Date(p[0], p[1] - 1, p[2]);
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(isoStr).trim());
+    if (!m) return null;
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    if (!(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31)) return null;
+    var dt = new Date(y, mo - 1, d);
+    // 2월 30일처럼 없는 날짜는 Date가 다음 달로 넘겨 버린다 — 되돌아온 값이 같을 때만 인정한다
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    return dt;
+  };
+  /** 'YYYY-MM-DD' 형식이면서 달력에 실제로 있는 날짜인가 */
+  Core.isRealISODate = function (isoStr) {
+    return !!Core.parse(isoStr);
   };
   Core.addDays = function (isoStr, n) {
     var d = Core.parse(isoStr) || new Date();
@@ -149,10 +160,10 @@
     if (h < 12) return '오전 ' + (h === 0 ? 12 : h);
     return '오후 ' + (h === 12 ? 12 : h - 12);
   };
-  /** 시간 표시 문구: '오후 2 30분' / '시간 미정' */
+  /** 시간 표시 문구: '오후 2시 30분' / '시간 미정' */
   Core.timeLabel = function (v) {
     var p = Core.timeParts(v);
-    return p.hour == null ? '시간 미정' : Core.hourLabel(p.hour) + ' ' + p.minute + '분';
+    return p.hour == null ? '시간 미정' : Core.hourLabel(p.hour) + '시 ' + p.minute + '분';
   };
   /** 그 날 마지막 일정 + 1시간을 기본 시간으로 (일정이 없으면 09:00, 23:30을 넘지 않는다) */
   Core.nextScheduleTime = function (schedules, dayKey) {
@@ -462,17 +473,19 @@
 
     var list = (data && data.expenses) || [];
     var excluded = 0;
+    var unassigned = 0, unassignedCount = 0;   // v37: 결제자를 알 수 없는 지출
     list.forEach(function (e) {
       if (e.private) { excluded += Core.expenseKRW(e, trip); return; }
       var krw = Core.expenseKRW(e, trip);
       var payer = e.payerId;
-      if (!payer || ids.indexOf(payer) < 0) payer = ids[0];
-      if (!payer) return;
+      /* v37: 결제자를 알 수 없는 지출을 첫 일행에게 몰래 넘기지 않는다 —
+         엉뚱한 사람의 잔액이 틀어지고 이체까지 잘못 계산된다. 정산에서 빼고 화면에 알린다. */
+      if (!payer || ids.indexOf(payer) < 0) { unassigned += krw; unassignedCount++; return; }
       var shared = (e.sharedWith && e.sharedWith.length ? e.sharedWith : ids).filter(function (id) {
         return ids.indexOf(id) >= 0;
       });
       if (!shared.length) shared = ids.slice();
-      if (!shared.length) return;
+      if (!shared.length) { unassigned += krw; unassignedCount++; return; }
       paid[payer] = (paid[payer] || 0) + krw;
       /* v24: 1원 단위로 정확히 나눈다 — 내림 몫 + 나머지를 앞사람부터 1원씩.
          소수로 더한 뒤 각자 반올림하면 3명 이상에서 합계가 1~2원 어긋났다
@@ -522,6 +535,8 @@
       rows: rows,
       transfers: transfers,
       excluded: excluded,
+      unassigned: unassigned,
+      unassignedCount: unassignedCount,
       hint: transfers.length === 0 ? (rows.length > 1 ? '정산할 금액이 없어요' : '일행을 추가하면 정산이 계산돼요') : transfers.length + '건의 이체로 정산 완료'
     };
   };
@@ -1035,6 +1050,7 @@
     lines.push('[' + ((trip && trip.name) || '여행') + '] 정산 내역');
     lines.push('총지출 ' + Core.won(shared) + ' · ' + members.length + '명 · 1인 평균 ' + Core.won(avg));
     if (t.personal > 0) lines.push('(나만 보기 ' + Core.won(t.personal) + ' 제외)');
+    if (set.unassignedCount > 0) lines.push('(결제자를 알 수 없는 ' + set.unassignedCount + '건 ' + Core.won(set.unassigned) + '은 정산에서 뺐어요)');
     if (set.transfers && set.transfers.length) {
       lines.push('');
       lines.push('보낼 돈');
@@ -1681,9 +1697,40 @@
     push(trip.ownerUid);
     var ms = trip.members || [];
     for (var i = 0; i < ms.length; i++) if (ms[i] && ms[i].uid) push(ms[i].uid);
-    // 다른 기기·참여자가 남긴 허용 목록은 지우지 않는다 (막 합류한 일행의 uid가 사라지지 않게)
-    var kept = Array.isArray(trip.memberUids) ? trip.memberUids : [];
-    for (var j = 0; j < kept.length; j++) push(kept[j]);
+    /* v37: 초대받아 들어온 일행은 방 문서(members)를 직접 고칠 수 없다(방장만).
+       대신 자기 uid → 일행 id 연결(memberLinks)을 자기 키로만 쓸 수 있고,
+       그 연결이 지금 일행 목록에 남아 있을 때만 명단에 포함한다. */
+    var links = (trip.memberLinks && typeof trip.memberLinks === 'object') ? trip.memberLinks : null;
+    if (links) {
+      Object.keys(links).forEach(function (u) {
+        var mid = String(links[u] == null ? '' : links[u]);
+        if (!mid) return;
+        for (var j = 0; j < ms.length; j++) { if (ms[j] && String(ms[j].id) === mid) { push(u); return; } }
+      });
+    }
+    /* v37 이전에 서버 문서(memberUids)에만 남아 있던 uid는 다시 싣지 않는다 —
+       방장이 뺀 일행의 계정이 다른 기기의 옛 캐시로 되살아나지 않게 한다 */
+    return out;
+  };
+  /** 일행 계정 연결 표 (uid → 일행 id) — 방장이 아닌 일행도 자기 키만 쓸 수 있다 */
+  Core.memberLinksOf = function (trip) {
+    var out = {};
+    var ms = (trip && trip.members) || [];
+    ms.forEach(function (m) {
+      if (!m || !m.uid) return;
+      var u = String(m.uid).trim();
+      if (u) out[u] = String(m.id);
+    });
+    // 아직 members에 uid가 실리지 않은 연결도 지우지 않는다 (내 키가 아니면 서버가 거절) —
+    // 다만 지금 일행 목록에 없는 id를 가리키는 연결은 버린다
+    var links = (trip && trip.memberLinks && typeof trip.memberLinks === 'object') ? trip.memberLinks : null;
+    if (links) {
+      Object.keys(links).forEach(function (u) {
+        if (out[u]) return;
+        var mid = String(links[u] == null ? '' : links[u]);
+        if (mid && ms.some(function (m) { return m && String(m.id) === mid; })) out[u] = mid;
+      });
+    }
     return out;
   };
   /** 방장이 이메일만 적어 둔 일행 (계정 미연결). 규칙의 pendingEmails와 같은 값 */

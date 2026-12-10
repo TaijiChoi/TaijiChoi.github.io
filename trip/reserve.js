@@ -290,8 +290,31 @@
       });
     });
     if (!payloads.length) { UI.toast('추가할 초안을 하나 이상 체크해 주세요'); return; }
+    /* v37: 같은 날·같은 이름·같은 시간 일정이 이미 있으면 또 넣지 않는다 (버튼을 두 번 눌러도 중복 없음) */
+    var have = {};
+    ((trip.data && trip.data.schedules) || []).forEach(function (sc) {
+      if (!sc) return;
+      have[String(sc.dayKey || '') + '|' + String(sc.title || '').trim() + '|' + Core.normTime(sc.time || '')] = 1;
+    });
+    var skipped = 0;
+    payloads = payloads.filter(function (x) {
+      var k = String(x.dayKey || '') + '|' + String(x.title || '').trim() + '|' + Core.normTime(x.time || '');
+      if (have[k]) { skipped++; return false; }
+      have[k] = 1;   // 이번에 넣는 초안끼리도 중복되지 않게
+      return true;
+    });
+    if (!payloads.length) {
+      st.parsed = null;
+      UI.close();
+      UI.toast('이미 같은 일정이 있어요 · 새로 추가하지 않았어요', 3400);
+      return;
+    }
     if (TL.App && TL.App.view) TL.App.view.day = firstDay;
-    Store.addSchedulesBulk(trip.id, payloads);
+    var addedRes = Store.addSchedulesBulk(trip.id, payloads);
+    if (!addedRes.length) {
+      UI.toast('일정을 추가하지 못했어요 · ' + ((Store.takeError() === 'login') ? '로그인이 필요해요' : '잠시 뒤 다시 시도해 주세요'), 3400);
+      return;
+    }
     var text = st.text || '';
     var rows = itemRows(payloads, drafts);
     var kind = (rows[0] && rows[0].kind) || 'etc';
@@ -319,7 +342,8 @@
     st.cancelBy = '';
     st.useDate = '';
     UI.close();
-    UI.toast((wasEdit ? payloads.length + '개 일정을 다시 추가하고 예약 정보도 고쳤어요' : payloads.length + '개 일정을 추가했어요') + ' · ' + Core.dayLabel(trip, firstDay));
+    UI.toast((wasEdit ? payloads.length + '개 일정을 다시 추가하고 예약 정보도 고쳤어요' : payloads.length + '개 일정을 추가했어요')
+      + (skipped ? ' (이미 있는 ' + skipped + '개는 건너뛰었어요)' : '') + ' · ' + Core.dayLabel(trip, firstDay), skipped ? 3800 : 2200);
   };
   /** v33: 저장된 예약의 확정번호·마감일·이용일만 고쳐 저장 */
   A['res-save'] = function () {

@@ -12,6 +12,14 @@
 
   function open(html, title) { UI.open(html, { title: title }); }
   function tripOf() { return D.trip; }
+  /** v37: 저장·이동·삭제가 실패했을 때 보일 이유 (시트는 닫지 않는다) */
+  function denyText(code) {
+    if (code === 'login') return '로그인이 필요해요';
+    if (code === 'owner' || code === 'notowner') return '방장만 바꿀 수 있어요';
+    if (code === 'notmember') return '이 여행의 일행이 아니에요';
+    if (code === 'denied') return '권한이 없어요';
+    return '잠시 뒤 다시 시도해 주세요';
+  }
 
   /* ======================================================== 여행 만들기 */
   function memberChipsHtml() {
@@ -113,7 +121,12 @@
       '<input class="input" id="f_dest" value="' + UI.esc(trip.destination || '') + '" maxlength="40" autocomplete="off"></div>';
     html += '<div class="form-row"><label class="fl">기간</label>' +
       UI.rangeFieldHtml({ start: cal.start, end: cal.end, open: false, month: cal.month }) + rangeInputsHtml() + '</div>';
-    html += '<div class="form-row"><label class="fl">일행</label>' + memberEditorHtml() + '</div>';
+    /* v37: 일행 목록은 방장만 고친다 — 방장이 아니면 이름만 보여 주고 안내한다 */
+    var canManageHere = Core.canManageMembers(trip, Store.currentUser());
+    html += '<div class="form-row"><label class="fl">일행</label>' +
+      (canManageHere ? memberEditorHtml()
+        : '<div class="members-pick">' + (trip.members || []).map(function (m) { return UI.memberChip(m, { me: m.id === dlg.meId }); }).join('') + '</div>' +
+          '<div class="hintline">일행 추가·삭제는 방장만 할 수 있어요.</div>') + '</div>';
     html += '<div class="sheet-foot"><button class="btn btn-danger" data-action="delete-trip" style="flex:.7">삭제</button>' +
       '<button class="btn btn-primary" data-action="save-edit-trip">저장</button></div>';
     open(html, '여행 정보 수정');
@@ -126,26 +139,35 @@
     var name = UI.val('f_name').trim() || trip.name;
     var chk = Core.checkRange(cal.start || trip.startDate, cal.end || trip.endDate || trip.startDate);
     if (!chk.ok) { UI.toast(chk.error); cal.open = true; renderRangeField(); return; }
-    var members = (dlg.members.length ? dlg.members : trip.members).map(function (m) {
+    /* v37: 일행 목록(members)은 방장만 바꾼다. 방장이 아니면 이름·기간만 고친다 */
+    var canManage = Core.canManageMembers(trip, Store.currentUser());
+    var members = canManage ? (dlg.members.length ? dlg.members : trip.members).map(function (m) {
       var o = { id: m.id, name: m.name };
       var mail = (dlg.memberEmails || {})[m.name] || m.email;
       if (mail) o.email = String(mail).trim().toLowerCase();
       if (m.uid) o.uid = m.uid;
       return o;
-    });
+    }) : null;
     // 폼에서 빠진 일행은 지출·준비물 참조까지 정리한다
-    (trip.members || []).forEach(function (m) {
-      if (!members.some(function (x) { return x.id === m.id; })) Store.removeMember(trip.id, m.id);
-    });
-    Store.updateTrip(trip.id, {
+    if (canManage) {
+      (trip.members || []).forEach(function (m) {
+        if (!members.some(function (x) { return x.id === m.id; })) Store.removeMember(trip.id, m.id);
+      });
+    }
+    var patch = {
       name: name,
       destination: UI.val('f_dest').trim(),
       startDate: chk.start,
-      endDate: chk.end,
-      members: members
-    });
+      endDate: chk.end
+    };
+    if (canManage) patch.members = members;
+    var savedTrip = Store.updateTrip(trip.id, patch);
+    if (!savedTrip) {
+      UI.toast('여행 정보를 저장하지 못했어요 · ' + denyText(Store.takeError()), 3200);
+      return;
+    }
     var moved = Store.fitDaysToTrip(trip.id);
-    if (members.some(function (m) { return m.id === dlg.meId; })) Store.setMeMember(trip.id, dlg.meId);
+    if (members && members.some(function (m) { return m.id === dlg.meId; })) Store.setMeMember(trip.id, dlg.meId);
     UI.close();
     UI.toast(moved ? '저장했어요 · 사라진 날의 ' + moved + '개 항목을 마지막 날로 옮겼어요' : '저장했어요', moved ? 3200 : 2200);
   };
@@ -200,24 +222,28 @@
   A['delete-trip-confirm'] = function () {
     var ref = danger.trip;
     var mode = danger.mode || 'local';
-    danger = { trip: null, mode: '' };
     var trip = ref ? Store.trip(ref.id) : null;
-    if (!trip) { UI.close(); return; }
+    if (!trip) { danger = { trip: null, mode: '' }; UI.close(); return; }
     if (mode !== 'destroy') {
-      Store.removeTrip(trip.id);
+      /* v37: 지우지 못했으면 시트를 닫지 않는다 (닫으면 지워진 것처럼 보인다) */
+      var okLocal = Store.removeTrip(trip.id);
+      if (!okLocal) { UI.toast('여행을 삭제하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
+      danger = { trip: null, mode: '' };
       UI.close();
       TL.App.goHome();
       UI.toast(mode === 'leave' ? '목록에서 뺐어요 · 다른 기기 목록에서도 빠져요' : '삭제했어요');
       return;
     }
-    UI.close();
-    TL.App.goHome();
+    /* 방 폭파는 서버 응답을 확인한 뒤에 시트를 닫는다 — 실패하면 확인 시트를 그대로 둔다 */
     UI.toast('방을 삭제하는 중…', 4000);
     Store.destroyTrip(trip.id).then(function () {
+      danger = { trip: null, mode: '' };
+      UI.close();
+      TL.App.goHome();
       UI.toast('방을 완전히 삭제했어요 · 초대 링크도 더 이상 쓸 수 없어요', 4000);
     }, function (e) {
       if (e && e.code === 'need-login') { UI.requireLogin('로그인하면 여행을 삭제할 수 있어요'); return; }
-      UI.toast('방을 삭제하지 못했어요 · 네트워크를 확인하고 다시 시도해 주세요', 4000);
+      UI.toast('방을 삭제하지 못했어요 · 네트워크를 확인하고 다시 시도해 주세요', 4200);
     });
   };
 
@@ -1404,9 +1430,10 @@
     TL.App.view.day = payload.dayKey;
     var saved = dlg.id ? Store.update(trip.id, 'schedules', dlg.id, payload) : Store.add(trip.id, 'schedules', payload);
     if (!saved) {
+      /* v37: 저장에 실패하면 시트를 닫지 않는다 — 입력한 내용을 잃지 않게 */
       var deny = Store.takeError();
-      UI.close();
-      UI.denyToast(deny || 'login');
+      if (deny === 'login') { UI.requireLogin('로그인하면 일정을 저장할 수 있어요'); return; }
+      UI.toast('일정을 저장하지 못했어요 · ' + denyText(deny), 3200);
       return;
     }
     var pairs = Core.overlapPairs(Core.sortedSchedules(trip.data, payload.dayKey))
@@ -1425,7 +1452,8 @@
     var to = UI.val('f_to_day');
     if (!trip || !dlg.id || !to) return;
     TL.App.view.day = to;
-    Store.moveScheduleToDay(trip.id, dlg.id, to);
+    var moved = Store.moveScheduleToDay(trip.id, dlg.id, to);
+    if (!moved) { UI.toast('일정을 옮기지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
     UI.toast(Core.dayLabel(trip, to) + '로 옮겼어요');
   };
@@ -1435,8 +1463,9 @@
     if (!trip || !dlg.id || !to) return;
     TL.App.view.day = to;
     var copy = Store.copySchedule(trip.id, dlg.id, to);
+    if (!copy) { UI.toast('복사하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
-    UI.toast(copy ? Core.dayLabel(trip, to) + '에 복사했어요' : '복사하지 못했어요');
+    UI.toast(Core.dayLabel(trip, to) + '에 복사했어요');
   };
 
   /** 카드의 복사 버튼 → 날짜 고르기 시트 */
@@ -1469,13 +1498,11 @@
     var mode = el.getAttribute('data-mode');
     if (!trip || !dlg.id || !day) return;
     TL.App.view.day = day;
-    if (mode === 'move') {
-      Store.moveScheduleToDay(trip.id, dlg.id, day);
-      UI.toast(Core.dayLabel(trip, day) + '로 옮겼어요');
-    } else {
-      Store.copySchedule(trip.id, dlg.id, day);
-      UI.toast(Core.dayLabel(trip, day) + '에 복사했어요');
-    }
+    var ok = (mode === 'move')
+      ? Store.moveScheduleToDay(trip.id, dlg.id, day)
+      : Store.copySchedule(trip.id, dlg.id, day);
+    if (!ok) { UI.toast((mode === 'move' ? '옮기지' : '복사하지') + ' 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
+    UI.toast(mode === 'move' ? Core.dayLabel(trip, day) + '로 옮겼어요' : Core.dayLabel(trip, day) + '에 복사했어요');
     UI.close();
   };
 
@@ -1484,7 +1511,8 @@
     var id = el.getAttribute('data-id') || dlg.id;
     if (!trip || !id) return;
     if (!confirm('이 일정을 삭제할까요?')) return;
-    Store.remove(trip.id, 'schedules', id);
+    var gone = Store.remove(trip.id, 'schedules', id);
+    if (!gone) { UI.toast('일정을 삭제하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
     UI.toast('삭제했어요');
   };
@@ -1618,7 +1646,8 @@
     if (!trip || !dlg || !dlg.id) return;
     var planB = pbFromSheet();
     if (!planB) { UI.toast('대체 장소 이름이나 좌표를 넣어 주세요'); return; }
-    Store.update(trip.id, 'schedules', dlg.id, { planB: planB });
+    var savedB = Store.update(trip.id, 'schedules', dlg.id, { planB: planB });
+    if (!savedB) { UI.toast('플랜B를 저장하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
     UI.toast('플랜B를 저장했어요 · 카드에서 교체할 수 있어요');
   };
@@ -1895,14 +1924,30 @@
     };
     var out = dlg.id ? Store.update(trip.id, 'expenses', dlg.id, payload) : Store.add(trip.id, 'expenses', payload);
     if (!out) {
+      /* v37: 저장에 실패하면 시트를 닫지 않고 이유를 알린다 (금액·메모를 다시 쓰지 않게) */
       var deny = Store.takeError();
-      UI.close();
-      UI.denyToast(deny || 'login');
+      if (deny === 'login') { UI.requireLogin('로그인하면 지출을 기록할 수 있어요'); return; }
+      UI.toast('지출을 저장하지 못했어요 · ' + denyText(deny), 3200);
       return;
     }
     UI.close();
     if (charged > 0) UI.toast((dlg.id ? '수정했어요' : '지출을 기록했어요') + ' · 실청구 ' + Core.won(charged) + ' 기준', 2800);
     else UI.toast(dlg.id ? '수정했어요' : '지출을 기록했어요');
+  };
+
+  /** v37: 지출 수정 시트의 삭제 버튼 — 핸들러가 없어 눌러도 아무 일이 없었다 */
+  A['del-expense'] = function (el) {
+    if (!UI.requireLogin('로그인하면 지출을 삭제할 수 있어요')) return;
+    var trip = tripOf() || TL.App.currentTrip();
+    var id = (el && el.getAttribute && el.getAttribute('data-id')) || (dlg && dlg.id);
+    if (!trip || !id) return;
+    var item = null;
+    ((trip.data && trip.data.expenses) || []).forEach(function (e) { if (e.id === id) item = e; });
+    if (!confirm((item && item.title ? '“' + item.title + '” ' : '이 ') + '지출을 삭제할까요?')) return;
+    var gone = Store.remove(trip.id, 'expenses', id);
+    if (!gone) { UI.toast('지출을 삭제하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
+    UI.close();
+    UI.toast('지출을 삭제했어요');
   };
 
   /* ======================================= v22: 가계부 실시간 환율 · 정산 복사 */
@@ -2112,8 +2157,15 @@
     Store.update(trip.id, 'checklist', id, { done: !it.done });
   };
   A['del-check'] = function (el) {
+    if (!UI.requireLogin('로그인하면 준비물을 삭제할 수 있어요')) return;
     var trip = TL.App.currentTrip();
-    Store.remove(trip.id, 'checklist', el.getAttribute('data-id'));
+    var id = el.getAttribute('data-id');
+    if (!trip || !id) return;
+    var it = (trip.data.checklist || []).filter(function (x) { return x.id === id; })[0];
+    if (!confirm((it && it.text ? '“' + it.text + '” ' : '이 ') + '준비물을 삭제할까요?')) return;
+    var gone = Store.remove(trip.id, 'checklist', id);
+    if (!gone) { UI.toast('준비물을 삭제하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
+    UI.toast('삭제했어요');
   };
 
   /* 준비물 수정 시트 */
@@ -2147,7 +2199,8 @@
     if (!trip || !dlg.id) return;
     var text = UI.val('f_text').trim();
     if (!text) { UI.toast('준비물을 입력해 주세요'); return; }
-    Store.update(trip.id, 'checklist', dlg.id, { text: text, assigneeId: UI.val('f_who') || '' });
+    var saved = Store.update(trip.id, 'checklist', dlg.id, { text: text, assigneeId: UI.val('f_who') || '' });
+    if (!saved) { UI.toast('준비물을 저장하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
     UI.toast('저장했어요');
   };
@@ -2155,7 +2208,8 @@
     var trip = tripOf() || TL.App.currentTrip();
     if (!trip || !dlg.id) return;
     if (!confirm('이 준비물을 삭제할까요?')) return;
-    Store.remove(trip.id, 'checklist', dlg.id);
+    var goneEdit = Store.remove(trip.id, 'checklist', dlg.id);
+    if (!goneEdit) { UI.toast('준비물을 삭제하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
   };
   /** v33: 국내여행/해외여행 기본 준비물을 한 번에 불러온다 (이미 있는 항목은 중복 추가하지 않는다) */
@@ -2220,14 +2274,16 @@
     var trip = tripOf() || TL.App.currentTrip();
     if (!trip) return;
     var v = Math.max(0, Math.round(Number(String(UI.val('f_budget')).replace(/[^\d]/g, '')) || 0));
-    Store.updateTrip(trip.id, { budgetKRW: v });
+    var savedBudget = Store.updateTrip(trip.id, { budgetKRW: v });
+    if (!savedBudget) { UI.toast('목표 예산을 저장하지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
     UI.toast(v ? '목표 예산을 ' + Core.won(v) + '으로 정했어요' : '목표 예산을 지웠어요');
   };
   A['clear-budget'] = function () {
     var trip = tripOf() || TL.App.currentTrip();
     if (!trip) return;
-    Store.updateTrip(trip.id, { budgetKRW: 0 });
+    var cleared = Store.updateTrip(trip.id, { budgetKRW: 0 });
+    if (!cleared) { UI.toast('목표 예산을 지우지 못했어요 · ' + denyText(Store.takeError()), 3200); return; }
     UI.close();
     UI.toast('목표 예산을 지웠어요');
   };
@@ -2522,14 +2578,16 @@
     var trip = TL.App.currentTrip();
     if (!trip) return;
     if (!UI.requireLogin('로그인하면 일행과 실시간으로 함께 쓸 수 있어요')) return;
-    UI.close();
     UI.toast('공유 방을 만드는 중…');
     Store.connect(trip.id, { create: true }).then(function () {
       var t = Store.trip(trip.id);
+      UI.close();
       D.share(t);
       UI.toast('실시간 공유를 켰어요');
     }).catch(function (e) {
-      UI.toast('연결 실패: ' + (e.message || e));
+      if (e && e.code === 'need-login') { UI.requireLogin('로그인하면 일행과 실시간으로 함께 쓸 수 있어요'); return; }
+      UI.toast('연결 실패: ' + ((e && e.message) || e), 3400);
+      if (!UI.modalOpen()) D.share(trip);
     });
   };
   A['fb-guide'] = function () {
@@ -2563,9 +2621,9 @@
       D.settings(null);
       return;
     }
-    UI.close();
     UI.toast('여행을 불러오는 중…');
     Store.joinByCode(code, nick).then(function (trip) {
+      UI.close();
       var t = Store.trip(trip.id);
       // v28: 내가 누구인지 정한다 — 확실하면 바로 연결, 아니면 기존 일행 중 선택 시트
       var m = D.afterJoin(t, { name: nick });
@@ -2578,10 +2636,13 @@
     }).catch(function (e) {
       var needLogin = e && e.code === 'need-login';
       if (e && (e.code === 'notfound' || e.code === 'revoked' || e.code === 'denied')) {
+        UI.close();
         UI.toast(e.code === 'notfound' ? Store.GONE_MESSAGE : Store.REVOKED_MESSAGE, 4000);
         return;
       }
-      UI.toast(needLogin ? '로그인한 뒤 다시 참여해 주세요' : '참여 실패: ' + (e.message || e));
+      /* v37: 실패하면 입력한 초대 코드·이름이 남아 있는 시트를 그대로 둔다 */
+      UI.toast(needLogin ? '로그인한 뒤 다시 참여해 주세요' : '참여 실패: ' + ((e && e.message) || e), 4000);
+      if (!UI.modalOpen()) D.join();
     });
   };
 
@@ -2772,6 +2833,47 @@
     "        );",
     "    }",
     "",
+    "    // v37: 방장 기록·일행 명단·초대 코드는 방장만 바꾼다",
+    "    function ownerKeys(before, after) {",
+    "      return after.diff(before).affectedKeys().hasAny([",
+    "        'ownerUid', 'ownerEmail', 'members', 'memberUids', 'pendingEmails', 'memberLinks', 'inviteCode'",
+    "      ]);",
+    "    }",
+    "    // 일행이 자기 자리를 새로 하나 더하는 쓰기 — 기존 일행은 그대로 두고 한 명만 늘린다",
+    "    function appendMember(before, after) {",
+    "      return authed()",
+    "        && roomMember(before)",
+    "        && after.diff(before).affectedKeys().hasOnly(['members', 'updatedAt'])",
+    "        && ('members' in before) && (before.members is list)",
+    "        && ('members' in after) && (after.members is list)",
+    "        && after.members.size() == before.members.size() + 1",
+    "        && after.members.hasAll(before.members)",
+    "    }",
+    "    // 일행이 자기 계정 → 일행 id 연결(memberLinks)만 남기는 쓰기 — 내 키 하나만 바꿀 수 있다",
+    "    function selfLink(before, after) {",
+    "      return authed()",
+    "        && roomMember(before)",
+    "        && after.diff(before).affectedKeys().hasOnly(['memberLinks'])",
+    "        && (",
+    "          (!('memberLinks' in before) && (after.memberLinks is map) && after.memberLinks.size() == 1",
+    "            && (uidNow() in after.memberLinks))",
+    "          || (('memberLinks' in before) && (before.memberLinks is map) && (after.memberLinks is map)",
+    "            && after.memberLinks.diff(before.memberLinks).affectedKeys().hasOnly([uidNow()]))",
+    "        );",
+    "    }",
+    "    // 방장의 쓰기 — 방장 계정(ownerUid)은 넘길 수 없다",
+    "    function ownerWrite(before, after) {",
+    "      return roomOwner(before) && !after.diff(before).affectedKeys().hasAny(['ownerUid']);",
+    "    }",
+    "    // 방장 기록이 없는 예전 방에 방장을 한 번만 적는 쓰기 (이미 방장이 있으면 해당 없음)",
+    "    function claimLegacy(before, after) {",
+    "      return authed()",
+    "        && !('ownerUid' in before)",
+    "        && ('ownerUid' in after) && (after.ownerUid is string) && after.ownerUid == uidNow()",
+    "        && (legacyOwner(before) || legacyRoom(before))",
+    "        && after.diff(before).affectedKeys().hasOnly(['ownerUid', 'ownerEmail', 'memberUids', 'pendingEmails', 'updatedAt']);",
+    "    }",
+    "",
     "    // ---------- 초대 코드 별칭·폭파 기록 ----------",
     "    function roomOwnerIs(code) {",
     "      return exists(/databases/$(database)/documents/trips/$(code))",
@@ -2798,8 +2900,15 @@
     "        && request.resource.data.ownerUid == uidNow()",
     "        && (request.resource.data.memberUids is list)",
     "        && (uidNow() in request.resource.data.memberUids);",
-    "      allow update: if canReadRoom(resource.data, code)",
-    "        && (roomMember(request.resource.data) || selfJoin(resource.data, request.resource.data));",
+    "      allow update: if authed() && (",
+    "        ownerWrite(resource.data, request.resource.data)                          // 방장: 이름·일행·초대 코드",
+    "        || (roomMember(resource.data)",
+    "          && !ownerKeys(resource.data, request.resource.data))                     // 일행: 이름·환율·예산 등 나머지",
+    "        || selfJoin(resource.data, request.resource.data)                          // 첫 참여: 명단에 내 uid 하나",
+    "        || appendMember(resource.data, request.resource.data)                      // 내 자리 한 명 추가",
+    "        || selfLink(resource.data, request.resource.data)                          // 내 계정 → 일행 연결",
+    "        || claimLegacy(resource.data, request.resource.data)                       // 예전 방: 방장 기록 한 번만",
+    "      );",
     "      allow delete: if authed() && legacyOwner(resource.data);      // 방 폭파는 방장만",
     "",
     "      match /{document=**} {",

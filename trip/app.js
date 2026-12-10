@@ -39,11 +39,21 @@
   }
 
   /* ------------------------------------------------------------ routing */
+  /* v37: 주소(#/t/<여행>/<탭>)에서 탭은 일정·가계부·체크리스트 셋만 받는다.
+     그 밖의 문자열은 알 수 없는 화면을 그리려다 렌더가 멈출 수 있었다. */
+  var TABS = ['schedule', 'money', 'check'];
+  function normTab(t) { return TABS.indexOf(t) >= 0 ? t : 'schedule'; }
+  App.normTab = normTab;
   function parse() {
     var h = (location.hash || '').replace(/^#\/?/, '');
     if (!h) return { screen: 'home' };
     var parts = h.split('/');
-    if (parts[0] === 't' && parts[1]) return { screen: 'trip', tripId: decodeURIComponent(parts[1]), tab: parts[2] || 'schedule' };
+    if (parts[0] === 't' && parts[1]) {
+      var id = '';
+      try { id = decodeURIComponent(parts[1]); } catch (e) { return { screen: 'home' }; }
+      if (!id) return { screen: 'home' };
+      return { screen: 'trip', tripId: id, tab: normTab(parts[2]) };
+    }
     return { screen: 'home' };
   }
   function setHash() {
@@ -98,6 +108,7 @@
   };
 
   App.setTab = function (tab) {
+    tab = normTab(tab);   // v37: 모르는 탭은 일정으로
     if (tab !== 'schedule') App.view.day = App.view.day;
     App.view.tab = tab;
     setHash();
@@ -141,6 +152,30 @@
 
   function render() {
     if (!booted) return;
+    try {
+      renderScreen();
+    } catch (e) {
+      /* v37: 화면 한 곳에서 예외가 나도 앱 전체(서비스 워커 등록·이벤트)가 멈추지 않게 */
+      try { console.error('[triplog] render', e); } catch (x) {}
+      try { showRenderError(e); } catch (x) {}
+    }
+  }
+  /** 그리다 실패했을 때: 흰 화면 대신 이유와 새로고침 길을 보여 준다 */
+  function showRenderError(e) {
+    var screenEl = document.getElementById('screen');
+    if (!screenEl) return;
+    var msg = (e && e.message) ? String(e.message) : '';
+    screenEl.className = 'screen no-tabs';
+    screenEl.innerHTML = '<div class="card pad" style="margin:16px">' +
+      '<h2 style="margin:0 0 8px">화면을 그리지 못했어요</h2>' +
+      '<p class="hintline">저장된 내용은 그대로예요. 아래 버튼으로 다시 불러와 주세요.</p>' +
+      (msg ? '<p class="hintline">' + UI.esc(msg) + '</p>' : '') +
+      '<button class="btn btn-primary mt8" id="render-reload">다시 불러오기</button></div>';
+    var btn = document.getElementById('render-reload');
+    if (btn && btn.addEventListener) btn.addEventListener('click', function () { location.reload(); });
+  }
+
+  function renderScreen() {
     var v = App.view;
     var screenEl = document.getElementById('screen');
     var tabEl = document.getElementById('tabbar');
@@ -353,12 +388,27 @@
 
   window.addEventListener('hashchange', function () {
     var r = parse();
+    var prevScreen = App.view.screen, prevTrip = App.view.tripId;
     if (r.screen === 'trip') {
+      // v37: 다른 여행으로 옮기면 이전 방의 실시간 연결을 먼저 정리한다
+      if (prevScreen !== 'trip' || prevTrip !== r.tripId) Store.closeRemote();
       App.view.screen = 'trip';
       App.view.tripId = r.tripId;
       App.view.tab = r.tab;
+      if (prevTrip !== r.tripId) { App.view.day = ''; App.view.mDay = 'all'; App.view.mCat = 'all'; App.view.mapOpen = null; }
+      Store.setCurrent(r.tripId);
       render();
+      if (prevTrip !== r.tripId) {
+        var t = Store.trip(r.tripId);
+        if (t && t.remoteCode) {
+          Store.openRemote(t.id).catch(function (e) {
+            if (e && e.code === 'notfound') goneHome(t.id);
+            else if (e && e.code === 'denied') deniedHome(t.id);
+          });
+        }
+      }
     } else {
+      if (prevScreen === 'trip') Store.closeRemote();
       App.view.screen = 'home';
       App.view.tripId = null;
       render();

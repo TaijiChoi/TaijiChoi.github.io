@@ -194,6 +194,10 @@
       if (set.excluded > 0) {
         html += '<div class="hintline" style="margin-top:10px">🔒 나만 보기로 표시한 ' + Core.won(set.excluded) + '은(는) 정산에서 빠졌어요.</div>';
       }
+      /* v37: 결제자를 알 수 없는 지출은 정산에서 빼고 이유를 알린다 */
+      if (set.unassignedCount > 0) {
+        html += '<div class="hintline" style="margin-top:10px">⚠️ 결제자를 알 수 없는 지출 ' + set.unassignedCount + '건(' + Core.won(set.unassigned) + ')은 정산에서 뺐어요 · 지출을 열어 결제자를 골라 주세요.</div>';
+      }
     }
     html += '</div>';
 
