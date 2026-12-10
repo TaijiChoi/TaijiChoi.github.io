@@ -379,8 +379,10 @@
     } catch (e) {}
     trip.createdHere = true;
     /* v29: 로그인 상태에서 만든 여행은 곧 DB에 올라간다. 올라가기 전까지 syncPending으로 표시해
-       오프라인에서 만든 여행이 계정 목록 동기화에 지워지지 않게 한다 */
+       오프라인에서 만든 여행이 계정 목록 동기화에 지워지지 않게 한다
+       v36: roomConfirmed=false → 서버에 방을 아직 만들지 않았다 (재시도는 '방 만들기'로 간다) */
     trip.syncPending = !!currentUser();
+    trip.roomConfirmed = false;
     state.trips.push(trip);
     state.currentTripId = trip.id;
     notify();
@@ -389,26 +391,34 @@
   };
 
   /** 로그인 상태에서 만든 여행은 계정에 남겨 다른 기기에서도 열 수 있게 실시간 방을 만든다 (실패하면 로컬로 남는다) */
+  var SHARE_RETRY_MS = [1500, 5000, 15000];   // v36: 첫 업로드가 네트워크·인증 때문에 밀리면 스스로 다시 시도한다
   function maybeAutoShare(trip) {
     if (!trip) return;
     var signed = false;
     try { signed = !!(TL.Auth && TL.Auth.signedIn()); } catch (e) {}
     if (!signed) { trip.syncPending = false; return; }
     if (!Store.firebaseConfig()) return;
-    setTimeout(function () {
+    var attempt = 0;
+    function run() {
       var t = Store.trip(trip.id);
       if (!t) return;
-      if (t.remoteCode && !t.syncPending) return;
-      var step = t.remoteCode ? Promise.resolve(t) : Store.connect(t.id, { create: true });
+      if (t.remoteCode && t.roomConfirmed && !t.syncPending) return;   // 이미 서버에 올라가 있다
+      var step = (t.remoteCode && t.roomConfirmed) ? Promise.resolve(t) : Store.connect(t.id, { create: true });
       step.then(function () {
         var now = Store.trip(t.id);
         if (!now) return null;
         if (!now.remoteCode) { now.syncPending = true; save(); return null; }
         return TL.Account ? TL.Account.onTrip(now) : null;
-      }).catch(function () { /* 오프라인·규칙 오류 → 로컬 유지, 온라인이 되면 다시 올린다 */
-        if (TL.Store.trip(t.id)) { TL.Store.trip(t.id).syncPending = true; save(); }
+      }).catch(function (e) {
+        /* 오프라인·규칙 오류 → 로컬 유지. 권한 거절이면 자동으로 되풀이하지 않고 화면에 원인을 남긴다 */
+        var now = Store.trip(t.id);
+        if (now) { now.syncPending = true; save(); }
+        if (errCodeOf(e) === 'denied') { notify(); return; }
+        if (attempt >= SHARE_RETRY_MS.length) { notify(); return; }
+        retryTimer(run, SHARE_RETRY_MS[attempt++]);
       });
-    }, 0);
+    }
+    retryTimer(run, 0);
   }
 
   Store.updateTrip = function (id, patch) {
@@ -1334,6 +1344,12 @@
 
   /* ------------------------------------------------------ 연결 상태 */
   var sync = { online: true, fromCache: false };
+  /* v36: 첫 서버 확인(스냅샷)이 이만큼 늦으면 화면에 실제 원인과 '다시 시도'를 보여 준다.
+     (Firestore는 인증이 늦게 붙은 요청을 실패로 돌려주지 않고 지수 백오프로 몇 분씩 다시 보낸다 —
+      그동안 화면은 로컬 캐시 스냅샷만 받아 '동기화 대기'로 멈춘 것처럼 보였다) */
+  var SYNC_SLOW_MS = 8000;
+  var SYNC_AUTO_TRIES = 2;          // 같은 원인으로 자동 재연결을 시도하는 횟수
+  Store.SYNC_SLOW_MS = SYNC_SLOW_MS;
   Store.setOnline = function (v) {
     if (sync.online === !!v) return;
     sync.online = !!v;
@@ -1344,6 +1360,141 @@
   };
   Store.syncState = function () {
     return { online: sync.online, fromCache: sync.fromCache, connected: !!(conn && db), code: conn ? conn.code : '' };
+  };
+
+  /* ------------------------------------------- v36: 동기화 상태 진단
+     화면(상단 배지·안내 줄·설정·계정)이 '지금 서버와 어떤 상태인지'를 같은 판단으로 보여 주게 한다.
+     · state: local(기기에만) / offline / connecting / live(서버 확인) / pending(서버 확인 지연) / failed / denied
+     · cause: 화면에 그대로 풀어 쓸 원인 코드 — auth(로그인 직후 인증 반영) · offline · network · slow
+              · denied(권한) · notfound(없는 방) · create(방 만들기 실패)
+     · detail: 사용자에게 보여 줄 한 문장 (없으면 '') */
+  var CAUSE_TEXT = {
+    auth: '로그인 직후 인증 정보가 서버에 반영되는 중이에요 · 보통 몇 초 안에 풀려요',
+    offline: '네트워크가 끊겨 있어요 · 연결되면 자동으로 서버에 올라가요',
+    network: '서버 응답이 늦어요 · 잠시 뒤 자동으로 다시 시도해요',
+    slow: '서버 확인이 늦어지고 있어요 · 다시 시도하면 바로 붙여 봐요',
+    denied: '이 여행에 쓸 권한이 없어요 · 초대받은 계정으로 로그인했는지 확인해 주세요',
+    notfound: '서버에서 이 여행 방을 찾지 못했어요',
+    create: '서버에 여행 방을 만들지 못했어요 · 다시 시도해 주세요'
+  };
+  Store.causeText = function (cause) { return CAUSE_TEXT[cause] || ''; };
+  /** 이 여행의 동기화 상태 요약 (설정·계정 화면은 state만 쓰고, 여행 화면은 detail까지 쓴다) */
+  Store.syncReport = function (tripOrId) {
+    var trip = typeof tripOrId === 'string' ? Store.trip(tripOrId) : tripOrId;
+    var pending = trip ? Store.pendingWriteCount(trip) : 0;
+    function out(state, label, cause, extra) {
+      return Object.assign({
+        state: state, label: label, cause: cause || '', detail: Store.causeText(cause),
+        canRetry: false, pending: pending, code: trip ? String(trip.remoteCode || '') : ''
+      }, extra || {});
+    }
+    if (!trip) return out('local', '이 기기에 저장 중', '');
+    if (!Store.isRemote(trip)) {
+      if (!sync.online) return out('offline', '오프라인 · 기기에 저장됨', 'offline', { canRetry: false });
+      return out('local', '이 기기에 저장 중', '', { detail: '로그인하면 일행과 실시간으로 함께 쓸 수 있어요' });
+    }
+    var c = (conn && conn.code === normalizeCode(trip.remoteCode)) ? conn : null;
+    /* 로그아웃 상태: 기기에 저장된 사본만 보여 준다 — 실패로 보이지 않게 따로 알린다 */
+    if (!Store.signedIn()) {
+      return out('login', '로그인하면 일행과 동기화돼요', '', { detail: '지금은 이 기기에 저장된 내용을 보여 주고 있어요', canRetry: false });
+    }
+    if (!sync.online) return out('offline', '오프라인 · 기기에 저장하고 나중에 동기화', 'offline', { canRetry: true });
+    if (c && (c.phase === 'live' || (!c.phase && c.metaReady))) {
+      return out('live', '일행과 실시간 공유 중', c.cause === 'auth' ? 'auth' : '');   // 한 번 붙은 뒤에는 조용히
+    }
+    if (c && c.phase === 'failed') {
+      var fc = c.cause || 'network';
+      var denied = fc === 'denied' || fc === 'notfound';
+      return out(denied ? 'denied' : 'failed',
+        denied ? '권한 확인이 필요해요' : '서버 동기화가 멈췄어요', fc, { canRetry: true });
+    }
+    if (!c) {
+      var f = syncFails[trip.id];
+      if (needsCreate(trip) && trip.syncPending) {
+        var cf = (f && f.cause) || 'create';
+        if (cf === 'denied' || cf === 'notfound') return out('denied', '권한 확인이 필요해요', cf, { canRetry: true });
+        return out('failed', '서버 동기화가 멈췄어요', cf, { canRetry: true });
+      }
+      if (f && Date.now() - f.at < 30 * 60 * 1000) {
+        var fd = f.cause === 'denied' || f.cause === 'notfound';
+        return out(fd ? 'denied' : 'failed', fd ? '권한 확인이 필요해요' : '서버 동기화가 멈췄어요', f.cause, { canRetry: true });
+      }
+      return out('connecting', '연결 중…', 'slow', { canRetry: true });
+    }
+    var waited = c.startedAt ? (Date.now() - c.startedAt) : 0;
+    if (c.cause || waited >= SYNC_SLOW_MS) {
+      var cause = c.cause || (authRaceLikely() ? 'auth' : 'slow');
+      if (trip.syncPending && needsCreate(trip)) cause = 'create';
+      return out('pending', '서버 확인 대기', cause, { canRetry: true });
+    }
+    return out('connecting', '연결 중…', '', { canRetry: false });
+  };
+  /** 다음 동기화 시도가 방을 '새로 만들어야' 하는가 (서버에 만든 적이 없다고 표시된 여행)
+      · v36 이전에 만든 여행은 표시가 없으므로 그대로 둔다 (이미 서버에 있는 방을 덮어쓰지 않게) */
+  function needsCreate(trip) { return !!(trip && trip.roomConfirmed === false); }
+
+  /* v36: 실패를 여행별로 기억한다 — 연결 객체(conn)가 닫힌 뒤에도 화면이 '왜 멈췄는지'를 보여 줄 수 있게 */
+  var syncFails = {};
+  function noteSyncFail(trip, cause, err) {
+    if (!trip || !trip.id) return;
+    syncFails[trip.id] = { cause: cause || 'network', err: String((err && (err.code || err.message)) || err || ''), at: Date.now() };
+  }
+  function clearSyncFail(trip) { if (trip && trip.id) delete syncFails[trip.id]; }
+  Store.syncFailOf = function (tripId) { return syncFails[String(tripId || '')] || null; };
+
+  /* v36: 첫 서버 확인 감시
+     인증이 늦게 붙은 요청은 Firestore가 실패로 돌려주지 않고 백오프로 계속 다시 보낸다.
+     그동안 화면에는 로컬 캐시만 와서 '동기화 대기'로 멈춘 것처럼 보였다 —
+     일정 시간 안에 서버 확인이 없으면 원인을 남기고 한두 번 자동으로 다시 붙는다. */
+  var syncWatch = null;
+  function clearSyncWatch() {
+    if (syncWatch) { try { clearTimeout(syncWatch); } catch (e) {} syncWatch = null; }
+  }
+  Store.clearSyncWatch = clearSyncWatch;
+  function watchFirstServer(trip, code, opts) {
+    clearSyncWatch();
+    if (!conn || conn.code !== code) return;
+    var mine = conn;
+    /* 감시 타이머는 재시도 타이머와 분리한다 (테스트·재시도 정책이 감시 주기를 바꾸지 않게) */
+    syncWatch = setTimeout(function () {
+      syncWatch = null;
+      if (!conn || conn !== mine) return;
+      if (conn.phase === 'live' || conn.phase === 'failed') return;
+      conn.cause = sync.online ? (authRaceLikely() ? 'auth' : 'slow') : 'offline';
+      noteSyncFail(trip, conn.cause, 'no server snapshot');
+      notify();
+      if (conn.autoRetries >= SYNC_AUTO_TRIES) return;
+      conn.autoRetries = Number(conn.autoRetries || 0) + 1;
+      retryConnect(trip.id, {
+        code: code, create: !!(opts && opts.create), invite: (opts && opts.invite) || '',
+        autoRetries: conn.autoRetries
+      }).catch(function () {});
+    }, SYNC_SLOW_MS);
+  }
+  /** 로그인 토큰을 한 번 더 맞춘 뒤 같은 방에 다시 붙는다 */
+  function retryConnect(tripId, opts) {
+    return authGate().then(function () { return delay(200); }).then(function () {
+      return Store.connect(tripId, opts || {});
+    });
+  }
+  /** v36: 화면의 '다시 시도' — 원인을 지우고 토큰을 맞춘 뒤 방을 다시 연다 */
+  Store.retrySync = function (tripId) {
+    var trip = Store.trip(tripId);
+    if (!trip) return Promise.reject(Object.assign(new Error('여행을 찾을 수 없습니다.'), { code: 'notfound' }));
+    if (!Store.signedIn()) {
+      denyLogin();
+      return Promise.reject(Object.assign(new Error('로그인이 필요해요'), { code: 'need-login' }));
+    }
+    clearSyncFail(trip);
+    if (conn && conn.code === normalizeCode(trip.remoteCode)) {
+      conn.phase = 'connecting'; conn.startedAt = Date.now(); conn.cause = ''; conn.autoRetries = 0;
+    }
+    notify();
+    var opts = needsCreate(trip) ? { create: true } : { code: normalizeCode(trip.remoteCode) };
+    return retryConnect(trip.id, opts).then(function (r) {
+      notify();
+      return { ok: true, code: (r && r.code) || normalizeCode(trip.remoteCode), report: Store.syncReport(trip) };
+    });
   };
 
   /* -------------------------------------------------------- Firebase sync */
@@ -1407,6 +1558,22 @@
     if (!Store.signedIn()) return false;
     try { if (TL.Auth && TL.Auth.justSignedIn) return TL.Auth.justSignedIn(20000); } catch (e) {}
     return false;
+  }
+
+  /* v36: 첫 쓰기 전에 Firestore가 실제로 인증된 연결을 맺게 한 번 왕복한다.
+     getDocFromServer는 '대기'가 아니라 성공·실패로 바로 끝나기 때문에,
+     인증이 붙기 전에 쓴 요청이 지수 백오프로 몇 분씩 대기하는 일을 줄인다. */
+  function warmFirestore(fsMod) {
+    var acct = currentUser();
+    if (!fsMod || !db || !acct || !acct.uid || typeof fsMod.getDocFromServer !== 'function') return Promise.resolve(false);
+    var step;
+    try { step = fsMod.getDocFromServer(fsMod.doc(db, 'users', String(acct.uid))); } catch (e) { return Promise.resolve(false); }
+    return withTimeout(step, 6000, 'warm-timeout').then(function () { return true; }, function (e) {
+      // 권한 거절도 '서버와 이야기했다'는 뜻이다. 네트워크 실패는 그대로 두고 다음 단계가 처리한다.
+      if (errCodeOf(e) !== '') return true;
+      if (/unavailable|offline|deadline/i.test(String((e && (e.code || e.message)) || e))) return false;
+      return false;
+    });
   }
 
   function loadFb(cfgOverride) {
@@ -1589,13 +1756,27 @@
       denyLogin();
       return Promise.reject(Object.assign(new Error('로그인이 필요해요'), { code: 'need-login' }));
     }
-    return loadFb().then(function (fsMod) {
+    /* v36: 연결을 시작한 순간부터 이 여행을 '지금 열고 있는 여행'으로 표시한다 —
+       토큰·워밍업을 기다리는 사이 계정 목록 정리가 이 여행을 지우지 않게 */
+    connectingTrip = trip.id;
+    /* v36: 방을 만들거나 붙기 전에 ① Firebase 라이브러리 ② 로그인 ID 토큰 ③ 서버 왕복(워밍업)을 기다린다.
+       이 순서를 지키지 않으면 인증이 붙기 전에 나간 쓰기·구독이 Firestore 안에서 몇 분씩 백오프로 대기해
+       화면이 '동기화 대기'로 멈춘 것처럼 보였다 (v34의 재시도로는 잡히지 않는 경로) */
+    return Promise.all([loadFb(), authGate()]).then(function (mods) {
+      var fsMod = mods[0];
+      if (opts.noWarm) return fsMod;
+      return warmFirestore(fsMod).then(function () { return fsMod; });
+    }).then(function (fsMod) {
       var code = opts.code || trip.remoteCode || Core.inviteCode();
       trip.remoteCode = code;
       if (opts.invite) trip.inviteCode = normalizeCode(opts.invite);
       trip.inviteCode = normalizeCode(trip.inviteCode) || code;   // v28: 지금 유효한 초대 코드
       closeConn();
-      conn = { code: code, tripId: trip.id, unsubs: [], metaReady: false, serverReady: {} };
+      conn = {
+        code: code, tripId: trip.id, unsubs: [], metaReady: false, serverReady: {},
+        phase: 'connecting', startedAt: Date.now(), cause: '', err: '', serverAt: 0,
+        autoRetries: Number(opts.autoRetries) || 0, invite: normalizeCode(opts.invite)
+      };
       // 기존 방에 다시 붙는 경우: 첫 스냅샷이 오기 전에는 기기에 있던 목록을 서버로 밀어 올리지 않는다
       if (!opts.create) trip.hydrating = true;
 
@@ -1615,6 +1796,7 @@
         function done(err) {
           if (settled) return;
           settled = true;
+          connectingTrip = '';
           if (err) reject(err); else resolve({ code: code });
         }
 
@@ -1648,6 +1830,22 @@
             return;
           }
           Store.setFromCache(cached);
+          /* v36: 서버에서 온 스냅샷이면 '실제로 서버와 이어졌다'로 확정한다.
+             로컬 캐시 스냅샷만 오는 동안에는 연결 중(pending)으로 두고 화면이 이유를 보여 준다 */
+          if (conn && conn.code === code) {
+            if (!cached) {
+              conn.phase = 'live';
+              conn.serverAt = Date.now();
+              conn.cause = '';
+              conn.err = '';
+              trip.roomConfirmed = true;
+              trip.syncPending = false;
+              clearSyncFail(trip);
+              clearSyncWatch();
+            } else if (conn.phase !== 'live') {
+              conn.phase = 'connecting';
+            }
+          }
           var m = snap.data() || {};
           /* v28: 초대 코드로 들어온 경우, 방 문서의 지금 초대 코드와 다르면(재발급된 예전 링크)
              들어오지 않는다. 이미 들어온 기기는 remoteCode로 붙을 뿐 opts.invite가 없어 영향이 없다. */
@@ -1744,6 +1942,11 @@
           reportError(e);
           /* v32: 권한 거절은 '없는 방'과 다르다. 폭파 기록이 있으면 폭파된 방으로 처리한다 */
           var d = errCodeOf(e);
+          if (conn && conn.code === code) {
+            conn.err = String((e && (e.code || e.message)) || e);
+            conn.cause = d === 'denied' ? 'denied' : (sync.online ? 'network' : 'offline');
+            if (!settled) conn.phase = 'failed';
+          }
           if (d === 'denied') {
             if (!opts.authRetried && authRaceLikely()) {
               closeConn();
@@ -1762,15 +1965,18 @@
             if (grave && grave.found) {
               var g = new Error(GONE_MESSAGE);
               g.code = 'notfound';
+              noteSyncFail(trip, 'notfound', g);
               done(g);
               return;
             }
             tlStateError('denied');
             var dn = new Error(DENIED_MESSAGE);
             dn.code = 'denied';
+            noteSyncFail(trip, 'denied', dn);
             done(dn);
             return;
           }
+          noteSyncFail(trip, sync.online ? 'network' : 'offline', e);
           done(new Error(e && (e.code || e.message) ? (e.code || e.message) : '연결할 수 없습니다'));
         }
         function listenMeta() {
@@ -1778,7 +1984,10 @@
           conn.unsubs.push(fsMod.onSnapshot(metaRef, onMetaSnap, onMetaErr));
         }
         // 방을 새로 만드는 경우에는 쓰기가 끝난 뒤에 구독한다 (아래 createRoom)
-        if (!opts.create) listenMeta();
+        if (!opts.create) {
+          listenMeta();
+          watchFirstServer(trip, code, opts);   // v36: 첫 서버 확인 감시
+        }
 
         if (opts.create) {
           // 방을 처음 만들 때 방장 기록이 비어 있으면 지금 로그인한 계정을 방장으로 남긴다
@@ -1797,7 +2006,11 @@
           setTimeout(function () { done(); }, 12000);   // 응답이 없어도 화면이 멈추지 않게
           authRetry(function () { return fsMod.setDoc(metaRef, payload); }).then(function () {
             if (conn) conn.metaReady = true;
+            /* v36: 서버가 쓰기를 확인했다 = 방이 실제로 생겼다 */
+            trip.roomConfirmed = true;
+            trip.syncPending = false;
             listenMeta();
+            watchFirstServer(trip, code, opts);   // v36: 잘못된 인증으로 백오프에 빠지지 않게 감시
             var ups = COLLS.map(function (coll) {
               return Promise.all((trip.data[coll] || []).map(function (item) {
                 return authRetry(function () {
@@ -1816,6 +2029,13 @@
             var d = errCodeOf(e);
             if (d === 'denied') tlStateError('denied');
             reportError(e);
+            /* v36: 방 만들기 실패는 '동기화 대기'가 아니라 실패다 — 원인을 남기고 화면이 다시 시도하게 한다 */
+            var why = d === 'denied' ? 'denied' : (sync.online ? 'network' : 'offline');
+            noteSyncFail(trip, why, e);
+            trip.syncPending = true;
+            if (conn && conn.code === code) { conn.phase = 'failed'; conn.cause = why; conn.err = String((e && (e.code || e.message)) || e); }
+            closeConn();
+            notify();
             done(d === 'denied' ? Object.assign(new Error(DENIED_MESSAGE), { code: 'denied' }) : e);
           });
           return;   // 나머지(구독·완료)는 위 체인에서 처리한다
@@ -1878,11 +2098,14 @@
     var trip = Store.trip(tripId);
     if (!trip || !trip.remoteCode) return Promise.resolve(null);
     if (conn && conn.code === trip.remoteCode && conn.tripId === trip.id) return Promise.resolve(null);
+    /* v36: 서버에 아직 방을 만들지 못한 여행(만들기 실패·오프라인 생성)은 '만들기'로 연다 —
+       그냥 붙으면 서버에 없는 방을 '삭제된 초대 링크'로 오해해 여행을 지워 버린다 */
+    if (needsCreate(trip)) return Store.connect(trip.id, { code: trip.remoteCode, create: true });
     return Store.connect(trip.id, { code: trip.remoteCode });
   };
   Store.disconnect = function () { closeConn(); };
   /** 지금 실시간 연결 중인 여행 id (없으면 '') — 계정 목록 정리 때 방금 연 여행을 건드리지 않게 */
-  Store.connectedTripId = function () { return conn ? String(conn.tripId || '') : ''; };
+  Store.connectedTripId = function () { return conn ? String(conn.tripId || '') : connectingTrip; };
   Store.status = function () {
     return {
       connected: !!(conn && db),
@@ -1893,6 +2116,7 @@
     };
   };
   function closeConn() {
+    clearSyncWatch();
     if (conn) {
       conn.unsubs.forEach(function (u) { try { u(); } catch (e) {} });
       conn = null;
@@ -1904,6 +2128,8 @@
     listeners.slice().forEach(function (cb) { try { cb({ error: lastError }); } catch (x) {} });
   }
   var stateError = '';
+  /* v36: 연결을 시작한 여행 — 첫 스냅샷 전(토큰·워밍업 대기)에도 계정 목록 정리가 건드리지 않게 */
+  var connectingTrip = '';
   function tlStateError(code) { stateError = code; }
   Store.takeError = function () { var e = stateError; stateError = ''; return e; };
 
@@ -2092,13 +2318,13 @@
 
   /* 테스트 전용: 실제 Firebase 없이 원격 쓰기 경로를 검사할 때 가짜 모듈을 끼워 넣는다 */
   Store.testInjectRemote = function (fsMod, dbStub) { fs = fsMod || null; db = dbStub || null; loadedKey = (fs && db) ? fbKey(null) : ''; };
-  Store.testInjectConn = function (tripId, code, ready) {
+  Store.testInjectConn = function (tripId, code, ready, extra) {
     var trip = Store.trip(tripId);
     if (!trip) return;
     closeConn();
     trip.remoteCode = code;
     trip.inviteCode = code;
-    conn = { code: code, tripId: trip.id, unsubs: [], metaReady: ready !== false };   // ready=false → 첫 스냅샷 전 상태
+    conn = Object.assign({ code: code, tripId: trip.id, unsubs: [], metaReady: ready !== false }, extra || {});   // ready=false → 첫 스냅샷 전 상태
   };
 
   /* ----------------------------------------------------- join / create */

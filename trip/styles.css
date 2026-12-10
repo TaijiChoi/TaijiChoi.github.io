@@ -1092,3 +1092,37 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .mem-mail-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 2px 8px 46px}
 .mem-mail-row .btn.xs{height:28px;font-size:11px;padding:0 9px}
 .mem-mail-row .tiny{font-size:10.5px}
+
+/* -------- v36: 동기화 안내 줄 + 다시 시도 */
+.sync-bar{display:flex;align-items:center;gap:9px;margin:10px 14px 0;padding:10px 12px;
+  border-radius:14px;border:1px solid #FFE2BE;background:#FFF9F0;flex-wrap:wrap}
+.sync-bar.wait{border-color:#FFE2BE;background:#FFF9F0}
+.sync-bar.deny{border-color:#FFD9D6;background:#FEF3F2}
+.sync-bar.off{border-color:#DDE5F2;background:#F5F8FD}
+.sync-bar .sb-ic{flex:none;width:28px;height:28px;border-radius:9px;background:#fff;display:grid;place-items:center;color:#C97A0A}
+.sync-bar.deny .sb-ic{color:#D4574E}
+.sync-bar.off .sb-ic{color:var(--sub)}
+.sync-bar .sb-tx{flex:1;min-width:140px;display:flex;flex-direction:column}
+.sync-bar .sb-tx b{font-size:12.5px;font-weight:800;letter-spacing:-.2px;color:var(--ink-2)}
+.sync-bar .sb-tx small{font-size:11px;color:var(--sub);font-weight:650;margin-top:2px;line-height:1.4;word-break:keep-all}
+.sync-bar .sb-pend{font-size:10.5px;font-weight:750;color:#A9701A;margin-top:3px}
+.sync-bar .btn.xs{height:30px;font-size:11.5px;padding:0 10px;flex:none}
+
+/* -------- v36: 위치 미지정 일정 (#9 · #13) */
+.tl-nogeo{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
+.tl-nogeo>span{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:6px;
+  background:#FEF3F2;color:#B4564F;font-size:10.5px;font-weight:750}
+.tl-nogeo>span svg{width:12px;height:12px}
+.tl-nogeo .btn.xs{height:26px;font-size:11px;padding:0 9px}
+.nogeo-box{margin:10px 12px 12px;border:1px dashed #FFD3CF;border-radius:12px;background:#FFFBFA;padding:9px 10px}
+.nogeo-box .ng-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:11.5px;color:#B4564F;margin-bottom:2px}
+.nogeo-box .ng-head svg{flex:none}
+.nogeo-box .ng-head b{font-weight:800}
+.nogeo-box .ng-head small{flex-basis:100%;font-size:10.5px;color:var(--sub);font-weight:650}
+.ng-row{display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid #FFE9E6}
+.ng-row:first-of-type{border-top:0}
+.ng-n{flex:none;width:19px;height:19px;border-radius:6px;background:#F1F4F9;color:var(--sub);
+  font-size:10.5px;font-weight:800;display:grid;place-items:center}
+.ng-t{flex:1;min-width:0;font-size:12px;font-weight:700;color:var(--ink-2);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ng-row .btn.xs{height:26px;font-size:11px;padding:0 9px;flex:none}

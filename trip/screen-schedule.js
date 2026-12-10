@@ -33,6 +33,7 @@
       '<span class="item" style="margin-left:auto">' + UI.avatarsHtml(trip.members, 4) + '</span>' +
     '</div>' +
     UI.peopleBarHtml(trip) + '</div>' +
+    S.syncBar(trip) +
     S.departBanner(trip);
     return html;
   };
@@ -72,15 +73,61 @@
     UI.toast('오늘은 이 안내를 다시 띄우지 않아요', 1800);
   };
 
-  /** 상단 부제: 오프라인·동기화 상태 */
+  /** 상단 부제: 오프라인·동기화 상태 (v36: Store.syncReport의 판단을 그대로 쓴다) */
   S.syncLabel = function (trip) {
-    var st = Store.syncState();
+    var r = Store.syncReport ? Store.syncReport(trip) : null;
     if (!Store.isRemote(trip)) {
-      return st.online ? '이 기기에 저장 중' : '오프라인 · 기기에 저장됨';
+      return (r ? r.state === 'offline' : !Store.syncState().online) ? '오프라인 · 기기에 저장됨' : '이 기기에 저장 중';
     }
-    if (!st.online) return '오프라인 · 기기에 저장하고 나중에 동기화';
-    if (st.fromCache) return '오프라인 캐시 · 동기화 대기';
-    return st.connected ? '일행과 실시간 공유 중' : '연결 중…';
+    if (!r) return '연결 중…';
+    if (r.state === 'live') return '일행과 실시간 공유 중';
+    if (r.state === 'login') return '로그인하면 일행과 동기화돼요';
+    if (r.state === 'offline') return '오프라인 · 기기에 저장하고 나중에 동기화';
+    if (r.state === 'pending') return '서버 확인 대기';
+    if (r.state === 'failed' || r.state === 'denied') return '동기화 확인 필요';
+    return '연결 중…';
+  };
+
+  /* ------------------------------------- v36: 동기화 안내 줄 + '다시 시도'
+     v35까지는 서버 저장이 늦어져도 화면에 '오프라인 캐시 · 동기화 대기'만 남고
+     원인도, 다시 시도할 길도 없었다. 이제 실제 원인을 한 문장으로 보여 주고 바로 다시 붙여 본다. */
+  S.syncBar = function (trip) {
+    if (!Store.syncReport) return '';
+    var r = Store.syncReport(trip);
+    if (!Store.isRemote(trip)) return '';
+    if (r.state === 'live') return '';
+    if (r.state === 'login') return '';                                    // 로그아웃 상태는 조용히
+    if (r.state === 'connecting' && !r.cause) return '';                 // 방금 시작 — 잠깐 기다린다
+    if (r.state === 'local') return '';
+    var tone = r.state === 'denied' ? 'deny' : r.state === 'offline' ? 'off' : 'wait';
+    var icon = r.state === 'denied' ? 'lock' : r.state === 'offline' ? 'globe' : 'clock';
+    var pend = r.pending ? '<span class="sb-pend">기기에 저장된 변경 ' + r.pending + '건</span>' : '';
+    return '<div class="sync-bar ' + tone + '" role="status" data-state="' + UI.esc(r.state) + '"' +
+      ' data-cause="' + UI.esc(r.cause || '') + '">' +
+      '<span class="sb-ic">' + UI.icon(icon, 15) + '</span>' +
+      '<span class="sb-tx"><b>' + UI.esc(r.label) + '</b>' +
+        (r.detail ? '<small>' + UI.esc(r.detail) + '</small>' : '') + pend + '</span>' +
+      (r.state === 'offline' ? '' : '<button type="button" class="btn xs btn-ghost" data-action="sync-retry">다시 시도</button>') +
+    '</div>';
+  };
+  /** '다시 시도' — 로그인 토큰을 다시 맞추고 같은 방에 바로 붙어 본다 */
+  A['sync-retry'] = function () {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    if (!Store.signedIn()) { UI.requireLogin('로그인하면 서버와 다시 연결할 수 있어요'); return; }
+    if (!Store.retrySync) { UI.toast('이 화면에서는 지원하지 않아요'); return; }
+    UI.toast('서버에 다시 연결하는 중…', 1600);
+    Store.retrySync(trip.id).then(function (res) {
+      var r = (res && res.report) || Store.syncReport(trip);
+      if (r.state === 'live') UI.toast('다시 연결됐어요 · 일행과 실시간으로 함께 써요', 2400);
+      else if (r.state === 'denied') UI.toast(Store.DENIED_MESSAGE, 4200);
+      else if (r.state === 'offline') UI.toast('아직 오프라인이에요 · 연결되면 자동으로 다시 시도해요', 3000);
+      else UI.toast('아직 서버 확인이 안 돼요 · ' + (r.detail || '잠시 뒤 다시 시도해 주세요'), 4000);
+    }, function (e) {
+      var code = (e && e.code) || '';
+      if (code === 'need-login') { UI.requireLogin('로그인하면 서버와 다시 연결할 수 있어요'); return; }
+      UI.toast('다시 시도하지 못했어요 · ' + ((e && e.message) || e), 3600);
+    });
   };
 
   /* 날짜 칩 */
@@ -211,11 +258,27 @@
     var missing = numbered.length - geo.length;
     var numById = {};
     numbered.forEach(function (x) { numById[x.it.id] = x.n; });
+    /* v36: 좌표가 없어 지도·경로에서 빠진 일정 — 카드처럼 여기서도 바로 '위치 지정'으로 이어진다 (#9·#13) */
+    var nogeo = numbered.filter(function (x) { return !Core.hasGeo(x.it); });
+    var nogeoHtml = '';
+    if (nogeo.length) {
+      nogeoHtml = '<div class="nogeo-box" data-nogeo="' + nogeo.length + '">' +
+        '<div class="ng-head">' + UI.icon('pin', 13) + '<b>위치 미지정 ' + nogeo.length + '건</b>' +
+          '<small>위치를 지정하면 지도·동선에 함께 나와요</small></div>' +
+        nogeo.map(function (x) {
+          return '<div class="ng-row"><span class="ng-n">' + x.n + '</span>' +
+            '<span class="ng-t">' + UI.esc(x.it.title || '이름 없는 일정') + '</span>' +
+            '<button type="button" class="btn xs btn-ghost" data-action="locate-sched" data-id="' + UI.esc(x.it.id) + '">위치 지정</button></div>';
+        }).join('') +
+      '</div>';
+    }
     if (!geo.length) {
       return '<div class="route-card empty-map"><div class="route-head static">' +
         '<span class="rh-ic">' + UI.icon('map', 18) + '</span>' +
-        '<span class="rb-tx"><b>하루 동선 지도</b><small>장소를 검색해 일정을 넣으면 지도에 순서대로 표시돼요</small></span>' +
-        '</div></div>';
+        '<span class="rb-tx"><b>하루 동선 지도</b><small>' + (nogeo.length
+          ? '좌표가 있는 일정이 아직 없어요 · 위치를 지정하면 지도와 경로가 나와요'
+          : '장소를 검색해 일정을 넣으면 지도에 순서대로 표시돼요') + '</small></span>' +
+        '</div>' + nogeoHtml + '</div>';
     }
     var open = view.mapOpen;
     if (open == null) open = geo.length >= 2;
@@ -286,6 +349,7 @@
         html += '<div class="hintline" style="padding:0 12px 10px">좌표가 있는 일정이 2곳 이상이면 구간 거리와 길찾기가 나와요.</div>';
       }
     }
+    html += nogeoHtml;
     html += '</div>';
     return html;
   };
@@ -431,6 +495,8 @@
       ? '<span class="tl-time">' + UI.esc(it.time) + (box && box.hasLen ? '<span class="tl-span">~' + Core.minLabel(box.end) + '</span>' : '') + '</span>'
       : '<span class="tl-time none">시간 미정</span>';
     var geo = Core.hasGeo(it);
+    /* v36: 장소·이름은 있는데 좌표가 없어 지도·경로에 빠지는 일정 (#9·#13) */
+    var noGeo = !geo && !!String(it.place || it.title || it.placeName || '').trim();
     var planB = Core.planBHas(it.planB) ? it.planB : null;
     /* v35: 영업시간·휴무 — 적어 둔 일정만 확인한다 */
     var hs = it.hours ? Core.hoursStatus(it.hours, Core.dayInfo(trip, it.dayKey || 'prep').date, it.time) : { state: 'none' };
@@ -444,6 +510,8 @@
           '<span class="tl-cat">' + UI.icon(cat.icon, 12) + UI.esc(cat.label) + '</span>' +
         '</div>' +
         (it.address ? '<div class="tl-addr">' + UI.esc(it.address) + '</div>' : '') +
+        (noGeo ? '<div class="tl-nogeo"><span>' + UI.icon('pin', 12) + '위치 미지정 · 지도·경로에 표시되지 않아요</span>' +
+          '<button type="button" class="btn xs btn-ghost" data-action="locate-sched" data-id="' + UI.esc(it.id) + '">위치 지정</button></div>' : '') +
         (it.memo ? '<div class="tl-memo">' + UI.esc(it.memo) + '</div>' : '') +
         (planB ? '<div class="tl-planb">' + UI.icon('swap', 12) + '<span>플랜B · ' + UI.esc(Core.planBName(planB)) + '</span></div>' : '') +
         (hs.state !== 'none' && hs.label ? '<div class="tl-hours">' + UI.icon('clock', 12) + '영업 ' + UI.esc(hs.label) + '</div>' : '') +

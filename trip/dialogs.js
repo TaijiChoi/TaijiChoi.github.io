@@ -921,10 +921,12 @@
       '</div>' +
       '<div class="coord-line"><span id="coord-status">' +
         (has ? '📍 ' + UI.esc(Core.coordLabel(p.lat, p.lng)) : '아직 위치를 고르지 않았어요') + '</span>' +
+        '<button type="button" class="btn xs btn-ghost" data-action="find-loc"' + (has ? ' hidden' : '') + '>이름으로 찾기</button>' +
         '<button type="button" class="btn xs btn-ghost" data-action="pin-toggle" aria-expanded="' + (dlg && dlg.pinOpen ? 'true' : 'false') + '">' +
           (dlg && dlg.pinOpen ? '지도 접기' : '📍 지도에서 위치 찍기') + '</button></div>' +
       '<div class="pin-map' + (dlg && dlg.pinOpen ? '' : ' hide') + '" id="pin-map"></div>' +
-      '<div class="hintline">지도를 눌러 핀을 놓으면 위·경도가 채워져요. 구글·카카오·네이버 지도 공유 링크를 붙여넣어도 되고, 이름 검색이 안 되는 해외에서 편해요.</div>' +
+      '<div class="hintline">지도를 눌러 핀을 놓으면 위·경도가 채워져요. 장소를 검색하지 않고 이름만 적었다면 <b>이름으로 찾기</b>를 눌러 보세요. ' +
+        '구글·카카오·네이버 지도 공유 링크를 붙여넣어도 되고, 이름 검색이 안 되는 해외에서 편해요.</div>' +
     '</div>';
   }
 
@@ -1127,6 +1129,7 @@
     if (placeEl) placeEl.value = r.name;
     UI.$$('.pl-row').forEach(function (b) { b.classList.remove('active'); });
     el.classList.add('active');
+    setFindLocVisible(!(dlg.picked && Core.hasGeo(dlg.picked)));
     UI.toast(r.name + ' 선택');
   };
   A['pl-clear'] = function () {
@@ -1135,7 +1138,13 @@
     if (chip) { chip.innerHTML = ''; chip.classList.add('hide'); }
     var st = document.getElementById('coord-status');
     if (st) st.textContent = '아직 위치를 고르지 않았어요';
+    setFindLocVisible(true);
   };
+  /** v36: 좌표 유무에 따라 '이름으로 찾기' 버튼을 보이거나 숨긴다 */
+  function setFindLocVisible(on) {
+    var b = document.querySelector('[data-action="find-loc"]');
+    if (b) { if (on) b.removeAttribute('hidden'); else b.setAttribute('hidden', 'hidden'); }
+  }
 
   /* ------------------------------------------ v22: 지도에서 위치 찍기 */
   function applyCoord(lat, lng, opts) {
@@ -1153,6 +1162,7 @@
     }
     var st = document.getElementById('coord-status');
     if (st) st.textContent = '📍 ' + Core.coordLabel(a, b);
+    setFindLocVisible(false);
     var chip = document.getElementById('pl-picked');
     if (chip) { chip.innerHTML = pickedHtml(dlg.picked); chip.classList.remove('hide'); }
     var placeEl = document.getElementById('f_place');
@@ -1217,6 +1227,12 @@
     box.classList.remove('hide');
     paintPicker();
   };
+  /** v36: 다른 시트(위치 지정 → 일정 수정)에서 지도 고르기를 바로 이어 갈 때 */
+  D.paintPickerNow = function () {
+    if (!dlg || dlg.kind !== 'schedule' || !dlg.pinOpen) return false;
+    paintPicker();
+    return true;
+  };
   A['pin-src'] = function (el) {
     if (!dlg || dlg.kind !== 'schedule') return;
     dlg.pinSource = Core.mapSource(el.getAttribute('data-src')).key;
@@ -1237,6 +1253,127 @@
     applyCoord(c.lat, c.lng, { source: c.source });
     if (dlg.pinOpen && TL.RouteMap && TL.RouteMap.recenterPick) TL.RouteMap.recenterPick(c.lat, c.lng);
     UI.toast('위치를 잡았어요 · ' + Core.coordLabel(c.lat, c.lng), 2200);
+  };
+
+  /* ============================= v36: 좌표 없는 일정에 위치 지정 (#9 · #13)
+     장소를 검색하지 않고 이름만 적은 일정은 좌표가 없어 지도·경로에서 빠졌다.
+     일정 카드·동선 지도의 '위치 지정'으로 이름을 검색하거나 좌표/지도 링크를 붙여넣어 바로 채운다. */
+  var loc = { trip: null, id: '', results: null };
+  /** 좌표 없는 일정의 이름으로 검색해 위치를 정하는 시트 */
+  D.locate = function (trip, id) {
+    var item = null;
+    ((trip && trip.data && trip.data.schedules) || []).forEach(function (s) { if (s.id === id) item = s; });
+    if (!trip || !item) { UI.toast('일정을 찾을 수 없어요'); return; }
+    loc = { trip: trip, id: id, results: null };
+    var q = String(item.placeName || item.place || item.title || '').trim();
+    var html = '';
+    html += '<div class="note"><b>' + UI.esc(item.title || q) + '</b> 일정에는 좌표가 없어 지도·동선에서 빠져 있어요. ' +
+      '이름으로 찾거나 지도 링크·좌표를 붙여넣어 위치를 정해 주세요.</div>';
+    html += '<div class="form-row"><label class="fl">장소 이름으로 찾기</label>' +
+      '<div class="inline-add" style="margin-top:0">' +
+        '<input class="input" id="loc_q" value="' + UI.esc(q) + '" placeholder="예: 광장시장 육회" autocomplete="off" enterkeyhint="search">' +
+        '<button type="button" class="btn btn-soft" style="width:auto;height:44px;padding:0 14px;flex:none" data-action="loc-search">검색</button>' +
+      '</div>' +
+      '<div id="loc-results" class="pl-results"></div></div>';
+    html += '<div class="form-row"><label class="fl">지도 링크·좌표 붙여넣기 <span style="font-weight:500">(선택)</span></label>' +
+      '<div class="inline-add" style="margin-top:0">' +
+        '<input class="input" id="loc_coord" placeholder="예: 37.5665,126.9780 또는 구글지도 링크" autocomplete="off" enterkeyhint="done">' +
+        '<button type="button" class="btn btn-ghost" style="width:auto;height:44px;padding:0 12px;flex:none" data-action="loc-coord">적용</button>' +
+      '</div></div>';
+    html += '<div class="hintline">검색 결과를 고르면 지도·경로에 바로 들어가고, 카드에도 위치가 표시돼요. ' +
+      '정확한 자리는 일정 수정 › <b>지도에서 위치 찍기</b>로 잠을 수 있어요.</div>';
+    html += '<div class="sheet-foot"><button class="btn btn-ghost" data-action="close-modal">닫기</button>' +
+      '<button class="btn btn-ghost" data-action="loc-edit">일정 수정으로</button></div>';
+    open(html, '위치 지정');
+  };
+  /** 일정 카드·지도 패널의 '위치 지정' 버튼 */
+  A['locate-sched'] = function (el) {
+    var trip = TL.App.currentTrip();
+    if (!trip || !el) return;
+    if (!UI.requireLogin('로그인하면 일정 위치를 지정할 수 있어요')) return;
+    D.locate(trip, el.getAttribute('data-id'));
+  };
+  /** 위치 저장 — 좌표·이름·주소를 일정에 바로 반영한다 */
+  D.applyLocated = function (lat, lng, info) {
+    if (!loc.trip || !loc.id) return false;
+    var a = Number(lat), b = Number(lng);
+    if (!Core.validLatLng(a, b)) { UI.toast('좌표가 올바르지 않아요'); return false; }
+    info = info || {};
+    var patch = { lat: a, lng: b, source: info.source || 'map' };
+    if (info.name) { patch.placeName = String(info.name).slice(0, 60); patch.place = String(info.name).slice(0, 60); }
+    if (info.address != null) patch.address = String(info.address).slice(0, 120);
+    if (info.url) patch.placeUrl = String(info.url).slice(0, 300);
+    var saved = Store.update(loc.trip.id, 'schedules', loc.id, patch);
+    if (!saved) { UI.denyToast(Store.takeError() || 'login'); return false; }
+    UI.close();
+    UI.toast('위치를 지정했어요 · 지도와 동선에 함께 표시돼요', 2400);
+    if (TL.App && TL.App.render) TL.App.render();
+    return true;
+  };
+  A['loc-search'] = function () {
+    var q = String(UI.val('loc_q') || '').trim();
+    var box = document.getElementById('loc-results');
+    if (!q) { UI.toast('장소 이름을 입력해 주세요'); return; }
+    if (!TL.Places) { UI.toast('장소 검색을 쓸 수 없어요'); return; }
+    if (box) box.innerHTML = '<div class="pl-loading">검색 중…</div>';
+    TL.Places.search(q).then(function (out) {
+      loc.results = (out && out.results) || [];
+      if (!box) return;
+      if (!loc.results.length) {
+        box.innerHTML = '<div class="hintline">' + UI.esc((out && out.note) || '결과가 없어요 · 아래에 좌표를 붙여넣어 주세요') + '</div>';
+        return;
+      }
+      box.innerHTML = (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
+        loc.results.map(function (r, i) {
+          return '<button type="button" class="pl-row" data-action="loc-pick" data-idx="' + i + '">' +
+            '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address || '') + '</small></span>' +
+            '<span class="pl-src ' + (r.source === 'kakao' ? 'k' : 'o') + '">' + (r.source === 'kakao' ? '카카오' : 'OSM') + '</span>' +
+          '</button>';
+        }).join('');
+    }, function (e) {
+      if (box) box.innerHTML = '<div class="hintline">' + UI.esc((e && e.message) || '검색에 실패했어요') + '</div>';
+    });
+  };
+  A['loc-pick'] = function (el) {
+    var i = Number(el.getAttribute('data-idx'));
+    var r = (loc.results || [])[i];
+    if (!r) return;
+    D.applyLocated(r.lat, r.lng, { name: r.name, address: r.address, url: r.url, source: r.source || 'osm' });
+  };
+  A['loc-coord'] = function () {
+    var c = Core.parseCoords(UI.val('loc_coord'));
+    if (!c) { UI.toast('좌표를 찾지 못했어요 · 예: 37.5665,126.9780 또는 지도 공유 링크', 3200); return; }
+    D.applyLocated(c.lat, c.lng, { source: c.source || 'coord' });
+  };
+  /** 위치 지정 시트 → 일정 수정 시트(지도에서 핀 찍기)로 넘어간다 */
+  A['loc-edit'] = function () {
+    var trip = loc.trip, id = loc.id;
+    if (!trip || !id) return;
+    D.schedule(trip, id);
+    if (dlg && dlg.kind === 'schedule') {
+      dlg.pinOpen = true;
+      var box = document.getElementById('pin-map');
+      if (box) box.classList.remove('hide');
+      if (TL.Dialogs && TL.Dialogs.paintPickerNow) TL.Dialogs.paintPickerNow();
+    }
+  };
+  /** 일정 시트에서 이름으로 위치 찾기 — 검색 결과를 고르면 좌표가 채워진다 */
+  A['find-loc'] = function () {
+    if (!dlg || dlg.kind !== 'schedule') return;
+    var q = String(UI.val('f_title') || UI.val('f_place') || UI.val('pl_q') || '').trim();
+    if (!q) { UI.toast('일정 이름을 먼저 입력해 주세요'); return; }
+    if (!TL.Places) { UI.toast('장소 검색을 쓸 수 없어요'); return; }
+    var plq = document.getElementById('pl_q');
+    if (plq) plq.value = q;
+    var box = document.getElementById('pl-results');
+    if (box) box.innerHTML = '<div class="pl-loading">이름으로 찾는 중…</div>';
+    TL.Places.search(q).then(function (out) {
+      D.renderPlaceResults(out);
+      if (out && out.results && out.results.length) UI.toast('결과에서 장소를 골라 주세요', 2400);
+      else UI.toast((out && out.note) || '찾지 못했어요 · 지도에서 위치를 찍어 주세요', 3400);
+    }, function (e) {
+      D.renderPlaceResults({ results: [], note: (e && e.message) || '검색에 실패했어요' });
+    });
   };
 
   A['save-schedule'] = function () {
@@ -2449,6 +2586,19 @@
   };
 
   /* ============================================================== 설정 */
+  /** v36: 설정 화면의 연결 상태 문구 — 로그인한 상태라면 '지금 실제 동기화 상태'를 그대로 쓴다 */
+  D.fbStatusText = function (trip) {
+    var signed = !!(TL.Auth && TL.Auth.signedIn && TL.Auth.signedIn());
+    if (!signed) return '연결 테스트 전';
+    var st = Store.syncState ? Store.syncState() : { online: true };
+    if (st && st.online === false) return '로그인됨 · 오프라인';
+    var r = Store.syncReport ? Store.syncReport(trip || TL.App.currentTrip()) : null;
+    if (!r) return '로그인됨 · 정상';
+    if (r.state === 'live') return '로그인됨 · 정상 (실시간 연결됨)';
+    if (r.state === 'pending' || r.state === 'connecting') return '로그인됨 · 연결 확인 중';
+    if (r.state === 'failed' || r.state === 'denied') return '로그인됨 · 연결 확인 필요';
+    return '로그인됨 · 정상';
+  };
   D.settings = function (trip) {
     trip = trip || TL.App.currentTrip();
     var s = Store.settings();
@@ -2465,16 +2615,28 @@
       '<span class="pill ' + (signed ? 'mint' : 'gray') + '">' + (signed ? UI.esc(TL.Auth.displayName()) + '님' : '게스트') + '</span></div>';
     html += '<div class="note">Google 또는 이메일로 로그인하면 <b>내 여행 목록이 계정에 저장</b>돼 다른 기기에서도 그대로 열려요. ' +
       UI.esc(UI.LOGIN_RULE) + '</div>';
+    if (signed) {
+      /* v36: 로그인한 상태에서는 'Firebase에서 로그인 켜기' 안내를 숨기고, 지금 계정과 동기화 상태를 그대로 보여 준다 */
+      var meNow = (TL.Auth.currentUser && TL.Auth.currentUser()) || {};
+      html += '<div class="card flat mt8" style="border:1px solid var(--line);padding:2px 14px">' +
+        '<div class="kv"><span class="k">로그인 계정</span><span class="v" style="max-width:64%;overflow-wrap:anywhere;text-align:right">' +
+          UI.esc(meNow.email || meNow.displayName || '로그인됨') + '</span></div>' +
+        '<div class="kv"><span class="k">연결 상태</span><span class="v" id="fb-status">' + UI.esc(D.fbStatusText()) + '</span></div>' +
+      '</div>';
+    }
     html += '<div class="btn-row mt8"><button class="btn btn-ghost sm" data-action="open-account">' +
       UI.icon(signed ? 'users' : 'google', 17) + (signed ? '계정 관리 · 로그아웃' : '로그인 · 계정') + '</button></div>';
-    html += '<details class="mt12"><summary class="tiny muted" style="cursor:pointer">Firebase에서 로그인 켜기 (Google · 이메일)</summary>' +
-      '<div class="note mt8"><b>Authentication 설정 (한 번만)</b><ol>' +
-      '<li>Firebase 콘솔 → 왼쪽 <b>Build › Authentication</b> → <b>시작하기</b></li>' +
-      '<li><b>Sign-in method</b> 탭 → <b>Google</b> → <b>사용 설정</b> → 프로젝트 지원 이메일 고르고 <b>저장</b></li>' +
-      '<li>같은 화면 <b>Email/Password</b> → <b>사용 설정</b> → <b>저장</b></li>' +
-      '<li><b>Settings</b> 탭 → <b>승인된 도메인</b>에 <b>taijichoi.github.io</b> 추가(기본 <b>localhost</b>는 그대로)</li>' +
-      '<li>Firestore <b>규칙</b>에 아래 로그인 규칙을 넣고 <b>게시</b> (계정별 여행 목록 저장용)</li>' +
-      '</ol></div></details>';
+    if (!signed) {
+      /* 로그인 전에만 보여 주는 안내 — 로그인이 끝난 사람에게 '켜기'를 다시 보여 줄 이유가 없다 */
+      html += '<details class="mt12"><summary class="tiny muted" style="cursor:pointer">Firebase에서 로그인 켜기 (Google · 이메일)</summary>' +
+        '<div class="note mt8"><b>Authentication 설정 (한 번만)</b><ol>' +
+        '<li>Firebase 콘솔 → 왼쪽 <b>Build › Authentication</b> → <b>시작하기</b></li>' +
+        '<li><b>Sign-in method</b> 탭 → <b>Google</b> → <b>사용 설정</b> → 프로젝트 지원 이메일 고르고 <b>저장</b></li>' +
+        '<li>같은 화면 <b>Email/Password</b> → <b>사용 설정</b> → <b>저장</b></li>' +
+        '<li><b>Settings</b> 탭 → <b>승인된 도메인</b>에 <b>taijichoi.github.io</b> 추가(기본 <b>localhost</b>는 그대로)</li>' +
+        '<li>Firestore <b>규칙</b>에 아래 로그인 규칙을 넣고 <b>게시</b> (계정별 여행 목록 저장용)</li>' +
+        '</ol></div></details>';
+    }
 
     html += '<div class="section-title" style="margin-top:20px"><h2>일행과 실시간 공유</h2>' +
       '<span class="pill ' + (cfg ? 'mint' : 'gray') + '">' + (cfg ? (custom ? '내 설정' : '기본 연결') : '미설정') + '</span></div>';
@@ -2489,7 +2651,7 @@
         '<div class="kv"><span class="k">프로젝트</span><span class="v">' + UI.esc(cfg.projectId || '-') + '</span></div>' +
         '<div class="kv"><span class="k">연결 방식</span><span class="v">' + (custom ? '내 설정' : '기본 내장') + '</span></div>' +
         '<div class="kv"><span class="k">App ID</span><span class="v" style="max-width:62%;overflow-wrap:anywhere;text-align:right">' + UI.esc(cfg.appId || '(없음)') + '</span></div>' +
-        '<div class="kv"><span class="k">상태</span><span class="v" id="fb-status">연결 테스트 전</span></div>' +
+        '<div class="kv"><span class="k">상태</span><span class="v" id="fb-status">' + UI.esc(D.fbStatusText()) + '</span></div>' +
       '</div>' +
       '<div class="btn-row mt8">' +
         '<button class="btn btn-ghost sm" data-action="test-fb" style="flex:1">연결 테스트</button>' +
