@@ -1655,7 +1655,7 @@
       'TL.Store.addMember(__g2Trip.id, "영희");',
       'TL.Store.connect(__g2Trip.id, { create: true });'
     ].join('\n'));
-    await sleep(450);
+    await sleep(700);
     var g2Code = w.eval('TL.Store.trip(__g2Trip.id).remoteCode');
     ok(!!g2Code && w.eval('TL.Store.trip(__g2Trip.id).members.length') === 3, 'v28 참여 QA 방 3명', g2Code);
     // (1) 같은 이름('영희') 계정 — 확인 없이 그 일행으로 연결 (예전에는 방이 목록에서 사라졌다)
@@ -1666,7 +1666,7 @@
       'globalThis.__j5 = null;',
       'TL.Store.joinByCode(' + JSON.stringify(g2Code) + ', "영희").then(function (t) { __j5 = t.id; TL.Dialogs.afterJoin(TL.Store.trip(t.id), { name: "영희" }); }, function (e) { __j5 = "err:" + (e && e.code); });'
     ].join('\n'));
-    await sleep(600);
+    await sleep(1000);   // v36: 로그인 직후 서버 왕복(워밍업)까지 기다린다
     ok(typeof w.eval('__j5') === 'string' && String(w.eval('__j5')).indexOf('err') !== 0, 'v28 초대 코드로 참여', w.eval('__j5'));
     ok(!q('#join-list'), 'v28 같은 이름이면 선택 시트를 띄우지 않음');
     ok(w.eval('(TL.Store.trip(__j5).members||[]).filter(function (m) { return m.name === "영희" })[0].uid') === 'qa5', 'v28 같은 이름 일행에 계정 연결');
@@ -1684,14 +1684,16 @@
       'globalThis.__j6 = null;',
       'TL.Store.joinByCode(' + JSON.stringify(g2Code) + ', "새손님").then(function (t) { __j6 = t.id; TL.Dialogs.afterJoin(TL.Store.trip(t.id), { name: "새손님" }); }, function (e) { __j6 = "err:" + (e && e.code); });'
     ].join('\n'));
-    await sleep(600);
+    await sleep(1000);   // v36: 로그인 직후 서버 왕복(워밍업)까지 기다린다
     ok(!!q('#join-list'), 'v28 모르는 이름이면 일행 중 선택 시트');
     ok(qa('#join-list .mrow').length === 3, 'v28 기존 일행 목록', qa('#join-list .mrow').length);
     ok(text('.sheet-body').indexOf('정산이 두 사람으로 갈라져요') >= 0, 'v28 중복 주의 안내');
     noOverflow('초대 참여 선택 시트');
     var sujinId = w.eval('(TL.Store.trip(__j6).members||[]).filter(function (m) { return m.name === "수진" })[0].id');
+    // 실제 Firebase Auth 모듈이 늦게 붙어 테스트 계정을 지우는 경우가 있다 — 흐름 확인 전에 다시 세운다
+    w.eval('if (!TL.Auth.signedIn()) TL.Auth.testSignIn({ uid: "qa6", displayName: "새손님", email: "new@example.com" });');
     await click(q('#join-list .mrow[data-id="' + sujinId + '"] [data-action="join-pick"]'));
-    await sleep(450);
+    await sleep(700);
     ok(w.eval('(TL.Store.trip(__j6).members||[]).length') === 3, 'v28 고른 일행으로 연결(중복 없음)', w.eval('(TL.Store.trip(__j6).members||[]).length'));
     ok(w.eval('(TL.Store.trip(__j6).members||[]).filter(function (m) { return m.name === "수진" })[0].uid') === 'qa6', 'v28 고른 일행에 내 계정');
     ok(w.eval('TL.Core.canViewTrip(TL.Store.trip(__j6), { uid: "qa6", email: "new@example.com" })'), 'v28 참여한 여행을 볼 수 있음');
@@ -1705,10 +1707,11 @@
       'globalThis.__j7 = null;',
       'TL.Store.joinByCode(' + JSON.stringify(g2Code) + ', "동생").then(function (t) { __j7 = t.id; TL.Dialogs.afterJoin(TL.Store.trip(t.id), { name: "동생" }); }, function (e) { __j7 = "err:" + (e && e.code); });'
     ].join('\n'));
-    await sleep(600);
+    await sleep(1000);   // v36: 로그인 직후 서버 왕복(워밍업)까지 기다린다
     ok(!!q('#join-new-name'), 'v28 목록에 없으면 새 일행으로 추가');
+    w.eval('if (!TL.Auth.signedIn()) TL.Auth.testSignIn({ uid: "qa7", displayName: "동생", email: "bro@example.com" });');
     await clickSel('[data-action="join-new"]');
-    await sleep(450);
+    await sleep(700);
     ok(w.eval('(TL.Store.trip(__j7).members||[]).length') === 4, 'v28 새 일행으로 합류', w.eval('(TL.Store.trip(__j7).members||[]).length'));
     ok(w.eval('(TL.Store.trip(__j7).members||[]).filter(function (m) { return m.name === "동생" })[0].uid') === 'qa7', 'v28 새 일행에 내 계정');
 
@@ -1719,7 +1722,7 @@
       'globalThis.__o8 = null;',
       'TL.Store.joinByCode(' + JSON.stringify(g2Code) + ', "테스트 재원").then(function (t) { __o8 = t.id; }, function (e) { __o8 = "err:" + (e && e.code); });'
     ].join('\n'));
-    await sleep(600);
+    await sleep(1000);   // v36: 로그인 직후 서버 왕복(워밍업)까지 기다린다
     ok(String(w.eval('__o8')).indexOf('err') !== 0, 'v28 방장이 방을 다시 엶', w.eval('__o8'));
     w.eval('TL.Dialogs.afterJoin(TL.Store.trip(__o8), { name: "테스트 재원" }); TL.App.openTrip(__o8, "schedule");');
     await sleep(400);
@@ -2280,6 +2283,7 @@
     await sleep(400);
     ok(!q('.tl-nogeo'), 'v36 위치 지정 뒤 배지 사라짐');
     /* 동기화 안내 줄: 서버 확인이 늦어지면 원인 + 다시 시도 */
+    w.eval('if (!TL.Auth.signedIn()) TL.Auth.testSignIn({ uid: "qa1", displayName: "테스트 재원", email: "qa@example.com" });');
     w.eval('TL.Store.testInjectConn("' + v35t + '", "QA36CD", false, { phase:"connecting", cause:"auth", startedAt: Date.now() }); TL.App.render();');
     await sleep(400);
     ok(!!q('.sync-bar'), 'v36 동기화 줄 표시');
