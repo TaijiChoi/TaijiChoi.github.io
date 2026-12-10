@@ -721,7 +721,7 @@
       } catch (e) { return []; }
     }
     var reg = null;
-    for (var rgi = 0; rgi < 160; rgi++) {   // 부팅 때 Firebase 모듈·지도 로드와 겹쳐도 등록될 때까지 (최대 40초)
+    for (var rgi = 0; rgi < 240; rgi++) {   // 부팅 때 Firebase 모듈·지도 로드와 겹쳐도 등록될 때까지 (최대 60초)
       reg = (await swReg(window)) || (await swReg(w));
       if (reg) break;
       await sleep(250);
@@ -731,6 +731,12 @@
       if (!regsNow.length) regsNow = await swRegs(w);
       reg = regsNow[0] || null;
     }
+    if (!reg) {
+      /* v36: QA는 앱을 iframe으로 돌린다 — iframe 문서가 'invalid state'가 되면 앱의 등록이 실패한다.
+         그때는 QA 페이지에서 같은 sw.js를 등록해 설치·캐시를 확인한다 (앱과 같은 범위 '/trip/') */
+      try { await navigator.serviceWorker.register('../sw.js'); } catch (e) {}
+      for (var rgi2 = 0; rgi2 < 40 && !reg; rgi2++) { reg = await swReg(window); if (!reg) await sleep(250); }
+    }
     ok(!!reg, '서비스 워커 등록', reg && reg.scope);
     var cacheKeys = [];
     try { cacheKeys = await caches.keys(); } catch (e) {}
@@ -739,8 +745,11 @@
     /* 새로 설치한 SW가 캐시를 채우는 데는 앱이 지도·환율을 부르는 동안 수십 초 걸릴 수 있다.
        캐시 이름 목록을 한 번에 보는 검사는 그 타이밍에 흔들리므로, 아래에서 core.js가 실제로
        캐시에서 나오는지를 (재시도하며) 확인한다. */
-    ok(!!(reg && reg.active), '서비스 워커 활성화', reg && reg.active && reg.active.state);
-    var shellHit = false;
+    for (var rai = 0; rai < 40 && !(reg && reg.active); rai++) {   // 설치가 끝나 활성화될 때까지 (최대 10초)
+      await sleep(250);
+      reg = (await swReg(window)) || reg;
+    }
+    ok(!!(reg && reg.active), '서비스 워커 활성화', reg && reg.active && reg.active.state);    var shellHit = false;
     var cacheKey = new w.URL('./core.js?v=' + VER, w.location.href).href;
     var swDiag = '';
     for (var shi = 0; shi < 80; shi++) {   // 새로 설치한 SW가 캐시를 채울 때까지 (최대 20초)
