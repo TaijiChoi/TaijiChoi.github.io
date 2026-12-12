@@ -1686,7 +1686,7 @@
      값은 짧고 중복 없이 만든다 (규칙은 배열을 그대로 본다). */
   Core.MAX_MEMBER_UIDS = 100;
   /* v38: 접근 명단(memberUids)에 실을 수 있는 uid 모양인가.
-     Firebase 계정 uid는 영문·숫자·-·_ 로 된 1~128자다. 규칙 밖에서 끼워 넣힌 값(객체·공백이 섞인 문자·이메일 등)이
+     Firebase 계정 uid는 영문·숫자·-·_ 로 된 1~128자다. 규칙 밖에서 넣은 값(객체·공백이 섞인 문자·이메일 등)이
      명단 자리를 차지하거나 엉뚱한 값과 비교되지 않게 모양을 한 번 더 본다. */
   Core.isUidShape = function (v) {
     if (typeof v !== 'string') return false;
