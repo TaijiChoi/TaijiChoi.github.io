@@ -857,6 +857,13 @@
   function pushMemberAppend(trip) {
     var room = normalizeCode(trip && trip.remoteCode);
     if (!room || !fs || !db) return false;
+    var ms = (trip && trip.members) || [];
+    var last = ms[ms.length - 1];
+    var acctNow = Core.whoOf(currentUser());
+    /* v38: 규칙은 '늘린 마지막 항목이 내 계정'인 쓰기만 허용한다 — 아니면 보내지 않고 기기에만 남긴다
+       (규칙이 거절할 요청을 굳이 보내 오류를 쌓지 않고, 남의 uid가 섞인 목록을 올리지도 않는다) */
+    if (!last || !acctNow.uid || String(last.uid || '') !== acctNow.uid) { trip.metaDirty = true; save(); return false; }
+    if (ms.length > 20) { trip.metaDirty = true; save(); return false; }   // v38: 일행 상한(규칙과 같게)
     if (!conn || conn.code !== room || !conn.metaReady) { trip.metaDirty = true; save(); return false; }
     var ref = fs.doc(db, 'trips', room);
     authRetry(function () {

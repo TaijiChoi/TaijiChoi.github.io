@@ -2732,8 +2732,8 @@
         '<li>복사한 설정을 위 칸에 붙여넣고 <b>저장하고 연결 테스트</b></li>' +
         '</ol></div>' +
         '<div class="code-box light" id="rules">' + UI.esc(D.RULES) + '</div>' +
-        '<div class="note mt8"><b>v32 규칙</b>을 게시하면 <b>로그인한 방장·일행만</b> 여행 정보·일정·지출을 읽고 쓸 수 있어요. ' +
-        '로그인하지 않은 요청과 여행 목록 조회(스캔)는 모두 막힙니다.</div>' +
+        '<div class="note mt8"><b>v38 규칙</b>을 게시하면 <b>로그인한 방장·일행만</b> 여행 정보·일정·지출을 읽고 쓸 수 있어요. ' +
+        '로그인하지 않은 요청과 여행 목록 조회(스캔)는 모두 막힙니다. 일행이 남의 계정을 명단에 끼워 넣는 요청도 거절합니다.</div>' +
         '<button class="btn btn-ghost sm mt8" data-action="copy-rules" style="width:100%">규칙 복사</button></details>';
     }
 
@@ -2762,7 +2762,8 @@
   };
 
   /* v32: Firestore 보안 규칙 — 비로그인 접근을 모두 막고, 그 방의 방장·일행(과 초대받은 계정)만 연다.
-     설정 화면의 '규칙 복사'와 Firebase 콘솔에 붙여넣는 값이 같다. */
+     설정 화면의 '규칙 복사'와 Firebase 콘솔에 붙여넣는 값이 같다.
+     v38: 일행이 '내 자리'를 추가할 때 남의 계정 uid를 끼워 넣지 못하게 막는다(§26). */
   D.RULES = [
     "rules_version = '2';",
     "service cloud.firestore {",
@@ -2839,7 +2840,16 @@
     "        'ownerUid', 'ownerEmail', 'members', 'memberUids', 'pendingEmails', 'memberLinks', 'inviteCode'",
     "      ]);",
     "    }",
-    "    // 일행이 자기 자리를 새로 하나 더하는 쓰기 — 기존 일행은 그대로 두고 한 명만 늘린다",
+    "    // v38: 일행이 새로 붙이는 마지막 항목이 '내 계정'인가 — 남의 uid를 끼워 넣지 못하게 한다",
+    "    //      (방장이 여행 정보를 저장할 때 이 uid가 접근 명단(memberUids)에 실린다)",
+    "    function lastMemberIsMe(d) {",
+    "      return (d.members is list) && d.members.size() > 0",
+    "        && (d.members[d.members.size() - 1] is map)",
+    "        && ('uid' in d.members[d.members.size() - 1])",
+    "        && (d.members[d.members.size() - 1].uid is string)",
+    "        && d.members[d.members.size() - 1].uid == uidNow();",
+    "    }",
+    "    // 일행이 자기 자리를 새로 하나 더하는 쓰기 — 기존 일행은 그대로 두고 '내 자리' 한 명만 늘린다",
     "    function appendMember(before, after) {",
     "      return authed()",
     "        && roomMember(before)",
@@ -2847,7 +2857,10 @@
     "        && ('members' in before) && (before.members is list)",
     "        && ('members' in after) && (after.members is list)",
     "        && after.members.size() == before.members.size() + 1",
+    "        && after.members.size() <= 20                           // v38: 일행 상한(20명)",
     "        && after.members.hasAll(before.members)",
+    "        && lastMemberIsMe(after)                                // v38: 늘어난 항목은 내 계정이고",
+    "        && after.members.hasOnly(before.members.concat([after.members[after.members.size() - 1]]))  // 기존 항목 + 내 자리 하나뿐",
     "    }",
     "    // 일행이 자기 계정 → 일행 id 연결(memberLinks)만 남기는 쓰기 — 내 키 하나만 바꿀 수 있다",
     "    function selfLink(before, after) {",
