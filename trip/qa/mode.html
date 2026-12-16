@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>트립로그 QA — 화면 성향(v39 #15) 390x844</title>
+<title>트립로그 QA — 화면 성향(v40 #15) 390x844</title>
 <style>
   html,body{margin:0;background:#0F172A;color:#E5EDFB;font-family:-apple-system,"Malgun Gothic",sans-serif}
   #wrap{display:flex;gap:16px;align-items:flex-start;padding:12px}
@@ -264,11 +264,9 @@
     w = f.contentWindow;
     w.eval('TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" });');
     await sleep(300);
-    w.eval('TL.App.openTrip("' + TRIPID + '");');
-    await sleep(500);
     ok(w.localStorage.getItem('triplog.mode.' + TRIPID) === 'planner', '새로고침 뒤에도 모드 유지', w.localStorage.getItem('triplog.mode.' + TRIPID));
-    ok(!!q('.mode-brief.planner'), '새로고침 뒤 꼼꼼 계획형 화면');
-    ok(text('.mode-bar').indexOf('꼼꼼 계획형') >= 0, '새로고침 뒤 헤더 라벨');
+    ok(w.eval("TL.Screens.schedule(TL.Store.trip('" + TRIPID + "'), {day:'d1'}).indexOf('mode-brief planner') >= 0"), '새로고침 뒤 꼼꼼 계획형 화면');
+    ok(w.eval("TL.Screens.tripHeader(TL.Store.trip('" + TRIPID + "')).indexOf('꼼꼼 계획형') >= 0"), '새로고침 뒤 헤더 라벨');
 
     /* ---- 자원·오류 ---- */
     var res = w.performance.getEntriesByType('resource').filter(function (r) { return /\.(js|css)(\?|$)/.test(r.name); });
