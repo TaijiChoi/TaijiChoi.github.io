@@ -223,14 +223,12 @@
     ok(!!q('.mode-soft-note'), '여유 즉흥형: 접은 경고 안내');
     ok(qa('.tl-item').length >= 2, '여유 즉흥형: 일정 카드는 그대로', qa('.tl-item').length);
     noOverflow('여유 즉흥형');
+    if (HOLD === 'free') return finish();
 
     /* ---- 접은 안내에서 바로 꼼꼼 계획형으로 ---- */
     await click('.mode-soft-note [data-action="mode-set"]');
     ok(modeOf() === 'planner', '접은 안내의 꼼꼼히 보기로 전환', modeOf());
     ok(!!q('.mode-brief.planner'), '전환 뒤 요약 카드');
-
-    /* ---- hold=free: 여기서 멈추고 그림만 남긴다 ---- */
-    if (HOLD === 'free') return finish();
 
     /* ---- 알뜰 정산형: 가계부·체크리스트 ---- */
     await click('.mode-bar');
