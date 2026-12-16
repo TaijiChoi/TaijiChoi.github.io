@@ -407,7 +407,7 @@
         S.briefCell('예약 D-day', resV, resSub, resCls) +
         S.briefCell('준비물', s.checklist.undone ? s.checklist.undone + '개 남음' : '다 챙겼어요',
           s.checklist.total ? s.checklist.done + '/' + s.checklist.total + ' 완료' : '체크리스트가 비어 있어요') +
-        S.briefCell('예산', budgetV, budgetSub, b.state === 'over' ? 'warn' : b.state === 'warn' ? 'amber' : '')
+        S.briefCell('예산', budgetV, budgetSub, b.state === 'over' ? 'warn' : b.state === 'warn' ? 'amber' : '') +
       '</div>' +
       '<div class="mb-links">' +
         '<button type="button" class="btn xs btn-soft" data-action="tab" data-tab="check">준비물</button>' +
