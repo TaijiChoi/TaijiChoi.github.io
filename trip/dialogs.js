@@ -2270,7 +2270,7 @@
     var input = document.getElementById('f_budget');
     if (input && v > 0) input.value = String(v);
   };
-  /* ======================================= v40: 화면 성향 모드 (#15)
+  /* ======================================= v41: 화면 성향 모드 (#15)
      세 질문(10초) → 네 가지 화면 모드. 어느 쪽이든 이 기기에만 저장한다. */
   var modeDlg = { trip: null, ans: {} };
   D.modeOpen = function (trip) {
@@ -2291,7 +2291,7 @@
       '<div class="mode-or"><span>또는 직접 고르기</span></div>' +
       UI.modeListHtml(cur) +
       '<div class="hintline">지금 화면: <b>' + UI.esc(Core.modeInfo(cur).label) + '</b> · 일행·다른 기기에는 영향이 없어요.</div>' +
-      '<div class="sheet-foot"><button class="btn btn-ghost" data-action="close-modal">그대로 두기</button></div>';
+      '<button type="button" class="btn btn-ghost mt12" data-action="close-modal" style="width:100%">그대로 두기</button>';
     open(html, '화면 성향');
   };
   /** 답 하나 고르기 — 시트를 다시 그려 고른 표시와 예상 모드를 보여 준다 */

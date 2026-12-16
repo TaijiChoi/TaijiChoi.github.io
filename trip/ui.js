@@ -359,7 +359,7 @@
     return html;
   };
 
-  /* ---------------------------------------------- v40: 화면 성향 모드 (#15)
+  /* ---------------------------------------------- v41: 화면 성향 모드 (#15)
      고른 모드는 이 기기의 localStorage에만 둔다 (여행 문서·Firestore 규칙과 무관). */
   UI.modeOf = function (trip) {
     return Core.modeRead(root.localStorage, trip && trip.id);
@@ -392,7 +392,7 @@
         }).join('') + '</div>' +
       '</div>';
     }).join('') + '</div>' +
-    '<button type="button" class="btn btn-primary mt8" data-action="mode-answers-apply"' +
+    '<button type="button" class="btn btn-primary mt8 mode-ans-apply" data-action="mode-answers-apply"' +
       (Core.answersCount(a) < Core.STYLE_QUESTIONS.length ? ' disabled' : '') + '>' +
       (opts.applyLabel || '이 답으로 화면 정하기') + '</button>' +
     '<div class="hintline" id="mode-ans-hint">' +

@@ -1127,7 +1127,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ng-row .btn.xs{height:26px;font-size:11px;padding:0 9px;flex:none}
 
-/* ============================================= v40: 화면 성향 모드 (#15) */
+/* ============================================= v41: 화면 성향 모드 (#15) */
 /* 여행 화면 위쪽의 성향 줄 */
 .mode-bar{display:flex;align-items:center;gap:9px;width:calc(100% - 28px);margin:8px 14px 0;
   padding:9px 12px;border-radius:14px;border:1px solid var(--line);background:#fff;
@@ -1231,3 +1231,6 @@ body.dragging{user-select:none;-webkit-user-select:none}
   border-radius:999px;padding:1px 6px;vertical-align:middle}
 .ml-item .ml-chk{flex:none;width:20px;height:20px;display:grid;place-items:center;color:var(--mint)}
 .ml-item.on{border-color:#BBE9E0;background:#F4FCFA}
+
+/* v41: 성향 시트 — 답을 다 고르기 전 적용 버튼 */
+.mode-ans-apply:disabled,.btn-primary:disabled{opacity:.45;box-shadow:none}

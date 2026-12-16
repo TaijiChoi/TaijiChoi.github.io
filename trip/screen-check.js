@@ -55,7 +55,7 @@
     var members = trip.members || [];
 
     var html = '<div class="body">';
-    /* v40: 알뜰 정산형(#15) — 지출·준비물 요약을 먼저 */
+    /* v41: 알뜰 정산형(#15) — 지출·준비물 요약을 먼저 */
     var mode = Core.modeKeyOf((view && view.mode) || UI.modeOf(trip));
     if (mode === 'budget') html += S.checkMoneyBrief(trip);
     html += '<div class="card pad">' +
@@ -120,7 +120,7 @@
     html += '</div>';
     return html;
   };
-  /* ----------------------------------- v40: 화면 성향(#15) 알뜰 정산형 요약 */
+  /* ----------------------------------- v41: 화면 성향(#15) 알뜰 정산형 요약 */
   S.checkMoneyBrief = function (trip) {
     var t = Core.totals(trip, trip.data);
     var b = Core.budgetStatus(trip, trip.data);
