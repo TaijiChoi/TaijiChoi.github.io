@@ -79,6 +79,7 @@
   var tripId = '';
   function modeOf() { return f.contentWindow.localStorage.getItem('triplog.mode.' + tripId); }
 
+  var HOLD = (location.search.match(/[?&]hold=([a-z]+)/) || [])[1] || '';
   window.__QA = { pass: 0, fails: [], lines: lines, done: false };
 
   async function boot() {
@@ -174,6 +175,11 @@
     ok(!!q('.buffer-row'), '기본: 일정 사이 여유 줄 그대로');
     var baseSched = f.contentDocument.getElementById('screen').innerHTML;
 
+    /* ---- hold=balance: 기본 화면에서 멈춘다 ---- */
+    if (HOLD === 'balance') return finish();
+    /* ---- hold=sheet: 성향 시트 그림 ---- */
+    if (HOLD === 'sheet') { await click('.mode-bar'); return finish(); }
+
     /* ---- 시트: 3문항 + 네 모드 ---- */
     await click('.mode-bar');
     ok(!!q('.sheet'), '성향 시트 열림');
@@ -204,6 +210,9 @@
     noOverflow('꼼꼼 계획형');
     hit('.mode-brief.planner .mb-links [data-action="tab"][data-tab="check"]', '준비물 바로가기');
 
+    /* ---- hold=planner: 꼼꼼 계획형 화면에서 멈춘다 ---- */
+    if (HOLD === 'planner') return finish();
+
     /* ---- 여유 즉흥형 ---- */
     await click('.mode-bar');
     await click('[data-action="mode-set"][data-mode="free"]');
@@ -219,6 +228,9 @@
     await click('.mode-soft-note [data-action="mode-set"]');
     ok(modeOf() === 'planner', '접은 안내의 꼼꼼히 보기로 전환', modeOf());
     ok(!!q('.mode-brief.planner'), '전환 뒤 요약 카드');
+
+    /* ---- hold=free: 여기서 멈추고 그림만 남긴다 ---- */
+    if (HOLD === 'free') return finish();
 
     /* ---- 알뜰 정산형: 가계부·체크리스트 ---- */
     await click('.mode-bar');
@@ -238,6 +250,9 @@
     ok(!!q('.mode-brief.budget'), '알뜰 정산형: 체크리스트 위 지출 요약');
     ok(text('#screen').indexOf('준비물') >= 0, '알뜰 정산형: 준비물 목록 그대로');
     noOverflow('알뜰 정산형 체크리스트');
+
+    /* ---- hold=budget: 가계부 화면에서 멈춘다 ---- */
+    if (HOLD === 'budget') { await click('[data-action="tab"][data-tab="money"]'); await sleep(300); return finish(); }
 
     /* ---- 기본으로 되돌리기 (기존 화면 그대로) ---- */
     await click('.mode-bar');
