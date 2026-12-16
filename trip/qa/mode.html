@@ -65,7 +65,8 @@
     var at = f.contentDocument.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
     ok(!!at && (at === el || el.contains(at)), '가려지지 않고 누를 수 있음 · ' + label, at ? (at.className || at.tagName) : 'none');
   }
-  function mode() { var w = f.contentWindow; return w.localStorage.getItem('triplog.mode.' + w.__qaTrip); }
+  var tripId = '';
+  function modeOf() { return f.contentWindow.localStorage.getItem('triplog.mode.' + tripId); }
 
   window.__QA = { pass: 0, fails: [], lines: lines, done: false };
 
@@ -98,14 +99,21 @@
     if (!ready()) return finish();
 
     // 실제 Firebase 대신 가짜 계정·연결 (사용자 프로젝트에 아무것도 만들지 않는다)
-    w.eval([
+    await sleep(700);
+    function ev39(name, src) {
+      try { w.eval(src); return true; }
+      catch (e) { ok(false, '준비 단계 · ' + name, (e && e.message) || String(e)); return false; }
+    }
+    ev39('가짜 IO', [
       'globalThis.__qaIOState = { docs:{}, writes:[] };',
       'globalThis.__qaIO = {',
       '  writeDoc: function (p, d) { __qaIOState.docs[p.join("/")] = Object.assign({}, __qaIOState.docs[p.join("/")] || {}, d); __qaIOState.writes.push(p.join("/")); return Promise.resolve(true); },',
       '  deleteDoc: function (p) { delete __qaIOState.docs[p.join("/")]; return Promise.resolve(true); },',
       '  subscribeColl: function (p, cb) { cb([]); return function () {}; }',
-      '};',
-      'TL.Account.testSetIO(__qaIO);',
+      '};'
+    ].join('\n'));
+    ev39('IO 주입', 'TL.Account.testSetIO(__qaIO);');
+    ev39('가짜 인증', [
       'TL.Auth.setProvider({',
       '  google: function () { TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" }); return Promise.resolve({ method:"popup" }); },',
       '  googleRedirect: function () { TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" }); return Promise.resolve({ method:"redirect" }); },',
@@ -113,17 +121,22 @@
       '  emailSignUp: function (e, p, n) { TL.Auth.testSignIn({ uid:"qa1", displayName:n, email:e }); return Promise.resolve(TL.Auth.currentUser()); },',
       '  resetPassword: function () { return Promise.resolve(true); },',
       '  signOut: function () { TL.Auth.testSignOut(); return Promise.resolve(true); }',
-      '});',
-      'TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" });',
-      'TL.Store.connect = function (tripId) { var t = TL.Store.trip(tripId); if (t && !t.remoteCode) { t.remoteCode = "QA9" + (tripId || "").slice(-3); t.inviteCode = t.remoteCode; } return Promise.resolve({ code: t && t.remoteCode }); };'
+      '});'
     ].join('\n'));
+    ev39('로그인', 'TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" });');
     await sleep(300);
+    if (!w.TL.Auth.signedIn()) {
+      ev39('로그인 재시도', 'TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" });');
+      await sleep(300);
+    }
     ok(w.TL.Auth.signedIn(), '가짜 로그인 상태');
+    ev39('연결 대체', 'TL.Store.connect = function (t) { var x = TL.Store.trip(t); if (x && !x.remoteCode) { x.remoteCode = "QA9001"; x.inviteCode = "QA9001"; } return Promise.resolve({ code: x && x.remoteCode }); };');
 
     // 성향 테스트용 여행 (시간이 빠듯한 구간·예산·준비물·예약을 넣는다)
-    w.eval([
+    tripId = w.eval([
+      '(function(){',
       'var t39 = TL.Store.createTrip({ name:"성향 QA 여행", destination:"교토", startDate:"2026-12-05", endDate:"2026-12-08", members:[{id:"a",name:"나"},{id:"b",name:"친구"}] });',
-      'globalThis.__qaTrip = t39.id;',
+      'if (!t39) return "";',
       'TL.Store.updateTrip(t39.id, { bufferMin:15, budgetKRW:300000 });',
       'TL.Store.add(t39.id,"schedules",{dayKey:"d1",time:"10:00",endTime:"11:00",title:"후시미 이나리",category:"etc",lat:34.9671,lng:135.7727,memo:"입장권 예매"});',
       'TL.Store.add(t39.id,"schedules",{dayKey:"d1",time:"11:10",title:"라멘 점심",category:"food",lat:34.9858,lng:135.7588});',
@@ -132,9 +145,13 @@
       'TL.Store.add(t39.id,"checklist",{text:"여권",done:false});',
       'TL.Store.add(t39.id,"checklist",{text:"어댑터",done:true});',
       'TL.Store.add(t39.id,"reservations",{title:"교토 숙소",useDate:"2026-12-05",cancelBy:"2026-12-03",confirmNo:"ABC123"});',
-      'TL.App.openTrip(t39.id);'
+      'TL.App.openTrip(t39.id);',
+      'return t39.id;',
+      '})()'
     ].join('\n'));
-    await sleep(500);
+    await sleep(600);
+    ok(!!tripId, 'QA 여행 생성', tripId);
+    if (!tripId) return finish();
     ok(!!q('[data-action="open-mode"]'), '여행 화면 위 성향 줄');
     ok(text('.mode-bar').indexOf('화면 성향 · 기본') >= 0, '기본 모드로 시작', text('.mode-bar').slice(0, 60));
     hit('.mode-bar', '성향 줄');
@@ -166,7 +183,7 @@
     ok(text('.sheet-body').indexOf('꼼꼼 계획형') >= 0, '답에 맞는 모드 미리보기');
     await click('[data-action="mode-answers-apply"]');
     ok(!q('.modal'), '적용하면 시트 닫힘');
-    ok(mode() === 'planner', '적용: 기기에 저장', mode());
+    ok(modeOf() === 'planner', '적용: 기기에 저장', modeOf());
     ok(!!q('.mode-brief.planner'), '꼼꼼 계획형: 위쪽 요약 카드');
     var bTx = text('.mode-brief.planner');
     ok(['오늘 일정', '이동 합계', '빠듯한 구간', '예약 D-day', '준비물', '예산'].every(function (x) { return bTx.indexOf(x) >= 0; }), '꼼꼼 계획형: 시간·이동·예약·준비물·예산 칸');
@@ -179,7 +196,7 @@
     /* ---- 여유 즉흥형 ---- */
     await click('.mode-bar');
     await click('[data-action="mode-set"][data-mode="free"]');
-    ok(mode() === 'free', '여유 즉흥형: 저장', mode());
+    ok(modeOf() === 'free', '여유 즉흥형: 저장', modeOf());
     ok(!!q('.mode-brief.free'), '여유 즉흥형: 가벼운 요약 카드');
     ok(!q('.warn-bar.tight'), '여유 즉흥형: 빠듯한 경고 접음');
     ok(!q('.buffer-row'), '여유 즉흥형: 여유 줄 없음');
@@ -189,13 +206,13 @@
 
     /* ---- 접은 안내에서 바로 꼼꼼 계획형으로 ---- */
     await click('.mode-soft-note [data-action="mode-set"]');
-    ok(mode() === 'planner', '접은 안내의 꼼꼼히 보기로 전환', mode());
+    ok(modeOf() === 'planner', '접은 안내의 꼼꼼히 보기로 전환', modeOf());
     ok(!!q('.mode-brief.planner'), '전환 뒤 요약 카드');
 
     /* ---- 알뜰 정산형: 가계부·체크리스트 ---- */
     await click('.mode-bar');
     await click('[data-action="mode-set"][data-mode="budget"]');
-    ok(mode() === 'budget', '알뜰 정산형: 저장', mode());
+    ok(modeOf() === 'budget', '알뜰 정산형: 저장', modeOf());
     ok(!!q('.mode-brief.budget.lite'), '알뜰 정산형: 일정 위 돈 한 줄');
     await click('[data-action="tab"][data-tab="money"]');
     await sleep(250);
@@ -214,17 +231,17 @@
     /* ---- 기본으로 되돌리기 (기존 화면 그대로) ---- */
     await click('.mode-bar');
     await click('[data-action="mode-set"][data-mode="balance"]');
-    ok(mode() === 'balance', '기본으로 복귀 저장', mode());
+    ok(modeOf() === 'balance', '기본으로 복귀 저장', modeOf());
     await click('[data-action="tab"][data-tab="schedule"]');
     await sleep(250);
     ok(!q('.mode-brief'), '기본: 요약 카드 없음');
     ok(f.contentDocument.getElementById('screen').innerHTML.indexOf('mode-bar') >= 0, '기본: 성향 줄은 남아 있음');
 
     /* ---- 새로고침해도 고른 모드가 남는다 ---- */
-    var TRIPID = w.__qaTrip;
+    var TRIPID = tripId;
     await click('.mode-bar');
     await click('[data-action="mode-set"][data-mode="planner"]');
-    ok(mode() === 'planner', '새로고침 전 모드', mode());
+    ok(modeOf() === 'planner', '새로고침 전 모드', modeOf());
     await new Promise(function (res) {
       var done = false;
       function on() { if (done) return; done = true; f.removeEventListener('load', on); res(); }
