@@ -41,6 +41,7 @@
       'TL.Store.add(t.id,"checklist",{text:"여권",done:false});',
       'TL.Store.add(t.id,"checklist",{text:"어댑터",done:true});',
       'TL.Store.add(t.id,"reservations",{title:"교토 숙소",useDate:"2026-12-05",cancelBy:"2026-12-03",confirmNo:"ABC123"});',
+      'var tp = TL.Store.trip(t.id); if (tp) { tp.remoteCode = ""; tp.inviteCode = ""; tp.syncPending = false; }',
       'TL.Core.modeWrite(root.localStorage, t.id, "' + mode + '");',
       'TL.App.openTrip(t.id);',
       'TL.App.view.day = "d1"; TL.App.render();'
