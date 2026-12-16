@@ -2270,6 +2270,69 @@
     var input = document.getElementById('f_budget');
     if (input && v > 0) input.value = String(v);
   };
+  /* ======================================= v39: 화면 성향 모드 (#15)
+     세 질문(10초) → 네 가지 화면 모드. 어느 쪽이든 이 기기에만 저장한다. */
+  var modeDlg = { trip: null, ans: {} };
+  D.modeOpen = function (trip) {
+    var t = trip || TL.App.currentTrip();
+    if (!t) return;
+    modeDlg.trip = t;
+    modeDlg.ans = Core.answersRead(root.localStorage, t.id);
+    D.modeRender();
+  };
+  D.modeRender = function () {
+    var t = modeDlg.trip;
+    if (!t) return;
+    var cur = Core.modeRead(root.localStorage, t.id);
+    var html = '<div class="note">세 가지만 고르면 <b>내 화면</b>을 바꿔 드려요. 10초면 끝나고, 언제든 다시 하거나 건너뛰어도 돼요. ' +
+        '고른 모드는 <b>이 기기에만</b> 저장되어 일행 화면은 그대로예요.</div>' +
+      '<div class="section-title mt12"><h2>성향 질문 3개</h2><span class="hint">' + Core.answersCount(modeDlg.ans) + '/3 고름</span></div>' +
+      UI.modeQuestionsHtml(modeDlg.ans) +
+      '<div class="mode-or"><span>또는 직접 고르기</span></div>' +
+      UI.modeListHtml(cur) +
+      '<div class="hintline">지금 화면: <b>' + UI.esc(Core.modeInfo(cur).label) + '</b> · 일행·다른 기기에는 영향이 없어요.</div>' +
+      '<div class="sheet-foot"><button class="btn btn-ghost" data-action="close-modal">그대로 두기</button></div>';
+    open(html, '화면 성향');
+  };
+  /** 답 하나 고르기 — 시트를 다시 그려 고른 표시와 예상 모드를 보여 준다 */
+  A['mode-answer'] = function (el) {
+    var q = String(el.getAttribute('data-q') || '');
+    var v = String(el.getAttribute('data-v') || '');
+    if (!q || (v !== 'A' && v !== 'B')) return;
+    var next = Core.answersClean(modeDlg.ans);
+    next[q] = v;
+    modeDlg.ans = next;
+    D.modeRender();
+  };
+  /** 세 답으로 모드 정하기 */
+  A['mode-answers-apply'] = function () {
+    var t = TL.App.currentTrip() || modeDlg.trip;
+    if (!t) return;
+    if (Core.answersCount(modeDlg.ans) < Core.STYLE_QUESTIONS.length) {
+      UI.toast('세 질문에 하나씩 골라 주세요', 2200);
+      return;
+    }
+    var key = Core.modeFromAnswers(modeDlg.ans);
+    Core.answersWrite(root.localStorage, t.id, modeDlg.ans);
+    Core.modeWrite(root.localStorage, t.id, key);
+    UI.close();
+    if (TL.App && TL.App.render) TL.App.render();
+    UI.toast('화면을 \'' + Core.modeInfo(key).label + '\'으로 바꿨어요 · 언제든 다시 바꿀 수 있어요', 2800);
+  };
+  /** 네 모드 중 하나를 바로 고르기 (즉시 전환) */
+  A['mode-set'] = function (el) {
+    var t = TL.App.currentTrip() || modeDlg.trip;
+    if (!t) return;
+    var key = Core.modeKeyOf(el.getAttribute('data-mode'));
+    Core.modeWrite(root.localStorage, t.id, key);
+    UI.close();
+    if (TL.App && TL.App.render) TL.App.render();
+    UI.toast(key === 'balance'
+      ? '화면을 기본으로 되돌렸어요'
+      : '화면을 \'' + Core.modeInfo(key).label + '\'으로 바꿨어요 · 이 기기에만 저장돼요', 2800);
+  };
+  A['open-mode'] = function () { D.modeOpen(TL.App.currentTrip()); };
+
   A['save-budget'] = function () {
     var trip = tripOf() || TL.App.currentTrip();
     if (!trip) return;

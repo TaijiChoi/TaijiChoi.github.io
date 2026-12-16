@@ -6,6 +6,8 @@
   var S = (TL.Screens = TL.Screens || {});
 
   S.money = function (trip, view) {
+    view = view || {};
+    var mode = Core.modeKeyOf(view.mode || UI.modeOf(trip));
     var data = trip.data;
     var t = Core.totals(trip, data);
     var dayKeys = Core.dayList(trip).map(function (d) { return d.key; });
@@ -14,6 +16,9 @@
     var catFilter = view.mCat || 'all';
     if (catFilter !== 'all' && !Core.EXP_CATS.some(function (c) { return c.key === catFilter; })) catFilter = 'all';
     var html = '<div class="body">';
+
+    /* ---- v39: 알뜰 정산형(#15) — 돈 요약을 맨 위에 */
+    if (mode === 'budget') html += S.moneyBrief(trip);
 
     /* ---- 요약 카드 */
     var avg = (trip.members || []).length ? Math.round(t.shared / trip.members.length) : 0;
@@ -203,6 +208,38 @@
 
     html += '</div>';
     return html;
+  };
+
+  /* ----------------------------------- v39: 화면 성향(#15) 알뜰 정산형 요약 */
+  S.moneyBrief = function (trip) {
+    var t = Core.totals(trip, trip.data);
+    var b = Core.budgetStatus(trip, trip.data);
+    var n = (trip.members || []).length;
+    var avg = n ? Math.round(t.shared / n) : 0;
+    var tr = (Core.settle(trip, trip.data) || {}).transfers || [];
+    var tone = b.state === 'over' ? 'red' : b.state === 'warn' ? 'amber' : 'ok';
+    var first = tr[0];
+    var barW = Math.max(0, Math.min(100, b.pct));
+    return '<div class="mode-brief budget" data-mode="budget">' +
+      '<div class="mb-head"><span class="mb-e" aria-hidden="true">💰</span><b>알뜰 정산형 · 돈 요약</b>' +
+        '<span class="hint">' + (n ? n + '명 기준' : '일행 없음') + '</span></div>' +
+      '<div class="mb-grid">' +
+        '<div class="mb-cell"><span class="k">총 지출</span><b>' + Core.won(t.total) + '</b><small>원화 환산</small></div>' +
+        '<div class="mb-cell"><span class="k">1인 평균</span><b>' + Core.won(avg) + '</b><small>정산 대상 기준</small></div>' +
+        '<div class="mb-cell ' + (b.budget ? tone : '') + '"><span class="k">목표 예산</span><b>' +
+          (b.budget ? b.pct + '%' : '미정') + '</b><small>' +
+          (b.budget ? (b.state === 'over' ? '목표보다 ' + Core.won(b.over) + ' 초과' : '남은 ' + Core.won(Math.max(0, b.remaining))) : '목표를 정하면 진행률을 봐요') +
+          '</small></div>' +
+        '<div class="mb-cell"><span class="k">정산 송금</span><b>' + (tr.length ? tr.length + '건' : '없음') + '</b><small>' +
+          (first ? UI.esc(first.fromName + ' → ' + first.toName + ' ' + Core.won(first.amount)) : UI.esc('정산이 맞아떨어져요')) +
+          '</small></div>' +
+      '</div>' +
+      (b.budget ? '<div class="progress bud-bar"><div class="fill ' + tone + '" style="width:' + barW + '%"></div></div>' : '') +
+      '<div class="mb-links">' +
+        '<button type="button" class="btn xs btn-soft" data-action="set-budget">' + (b.budget ? '목표 예산 수정' : '목표 예산 정하기') + '</button>' +
+        (n ? '<button type="button" class="btn xs btn-ghost" data-action="copy-settle">정산 내역 복사</button>' : '') +
+      '</div>' +
+    '</div>';
   };
 
   /* ------------------------------------------------- v33: 목표 예산 카드 */

@@ -1126,3 +1126,107 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .ng-t{flex:1;min-width:0;font-size:12px;font-weight:700;color:var(--ink-2);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ng-row .btn.xs{height:26px;font-size:11px;padding:0 9px;flex:none}
+
+/* ============================================= v39: 화면 성향 모드 (#15) */
+/* 여행 화면 위쪽의 성향 줄 */
+.mode-bar{display:flex;align-items:center;gap:9px;width:calc(100% - 28px);margin:8px 14px 0;
+  padding:9px 12px;border-radius:14px;border:1px solid var(--line);background:#fff;
+  box-shadow:var(--shadow);text-align:left}
+.mode-bar:active{filter:brightness(.985)}
+.mode-bar .mb-ic{flex:none;width:30px;height:30px;border-radius:10px;background:#F1F5FC;
+  display:grid;place-items:center;font-size:15px;line-height:1}
+.mode-bar .mb-tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.mode-bar .mb-tx b{font-size:12.5px;font-weight:800;letter-spacing:-.2px;color:var(--ink-2)}
+.mode-bar .mb-tx small{font-size:11px;color:var(--sub);font-weight:650;margin-top:1px;line-height:1.4;
+  word-break:keep-all;overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+.mode-bar .mb-bt{flex:none;height:28px;padding:0 10px;border-radius:9px;background:var(--blue-l);
+  color:var(--blue-d);font-size:11.5px;font-weight:800;display:grid;place-items:center}
+
+/* 성향별 위쪽 요약 카드 */
+.mode-brief{margin:12px 0 2px;padding:12px 13px;border-radius:15px;border:1px solid var(--line);
+  background:#fff;box-shadow:var(--shadow)}
+.mode-brief .mb-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.mode-brief .mb-head .mb-e{font-size:15px;line-height:1}
+.mode-brief .mb-head b{font-size:13px;font-weight:800;letter-spacing:-.2px}
+.mode-brief .mb-head .hint{font-size:11px;color:var(--sub);font-weight:650;margin-left:auto}
+.mode-brief.planner{border-color:#D9E4F6;background:linear-gradient(160deg,#F7FAFF,#FFFFFF 60%)}
+.mode-brief.free{border-color:#D6F1EA;background:linear-gradient(160deg,#F3FBF8,#FFFFFF 60%)}
+.mode-brief.budget{border-color:#F3E4C8;background:linear-gradient(160deg,#FFFBF1,#FFFFFF 60%)}
+.mode-brief .mb-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.mode-brief .mb-cell{display:flex;flex-direction:column;gap:1px;padding:8px 9px;border-radius:11px;
+  background:rgba(255,255,255,.78);border:1px solid #EEF2F9;min-width:0}
+.mode-brief .mb-cell .k{font-size:10.5px;font-weight:800;color:var(--sub-2);letter-spacing:.1px}
+.mode-brief .mb-cell b{font-size:13px;font-weight:800;letter-spacing:-.3px;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mode-brief .mb-cell small{font-size:10.5px;font-weight:650;color:var(--sub);line-height:1.35;
+  overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:keep-all}
+.mode-brief .mb-cell.warn{background:#FEF4F3;border-color:#FFD9D6}
+.mode-brief .mb-cell.warn b{color:#C0392B}
+.mode-brief .mb-cell.amber{background:#FFFAF0;border-color:#FFE7BE}
+.mode-brief .mb-cell.amber b{color:#A9701A}
+.mode-brief .mb-cell.ok b{color:#00806E}
+.mode-brief .mb-links{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.mode-brief .mb-links .btn.xs{height:29px;font-size:11.5px;padding:0 10px}
+.mode-brief .mb-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.mode-brief .mb-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;
+  padding:5px 9px;border-radius:9px;background:#fff;border:1px solid #DDF1EC;
+  font-size:11.5px;font-weight:700;color:var(--ink-2)}
+.mode-brief .mb-chip b{font-weight:800;color:#00806E}
+.mode-brief .mb-chip svg{width:11px;height:11px;color:#00806E;flex:none}
+.mode-brief .mb-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:9px;
+  font-size:11.5px;font-weight:650;color:var(--sub)}
+.mode-brief .mb-line span{display:inline-flex;align-items:center;gap:4px}
+.mode-brief .mb-line svg{width:12px;height:12px;color:var(--sub-2)}
+.mode-brief .mb-line.big{font-size:12px;color:var(--ink-2)}
+.mode-brief .mb-line.big b{font-size:13px;font-weight:800;color:var(--ink)}
+.mode-brief .mb-soft{display:flex;align-items:center;gap:5px;margin-top:8px;font-size:10.5px;
+  font-weight:700;color:var(--sub)}
+.mode-brief .mb-soft svg{width:12px;height:12px;color:var(--mint)}
+.mode-brief .bud-pill{margin-left:0}
+.mode-brief .bud-bar{margin-top:10px}
+
+/* 여유 즉흥형: 경고를 접은 자리의 안내 한 줄 */
+.mode-soft-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;
+  padding:9px 11px;border-radius:12px;background:#F5FBF9;border:1px solid #DDF1EC}
+.mode-soft-note>svg{flex:none;color:var(--mint)}
+.mode-soft-note>span{flex:1;min-width:130px;font-size:11.5px;font-weight:650;color:#2F6A5F;line-height:1.45}
+.mode-soft-note b{font-weight:800}
+.mode-soft-note small{font-size:10.5px;color:var(--sub);font-weight:650}
+.mode-soft-note .btn.xs{flex:none;height:28px;font-size:11px;padding:0 9px}
+
+/* 여유 즉흥형: 일정 카드를 조금 더 숨 쉬게 */
+.screen.mode-free .tl-item .tl-card{box-shadow:none;border-color:#EDF2F8}
+.screen.mode-free .tl-item .tl-card .tl-foot{margin-top:8px}
+.screen.mode-planner .buffer-row{background:#F5F9FF;border-radius:11px;padding:6px 9px;margin-top:8px}
+
+/* 성향 시트 — 3문항 */
+.mode-or{display:flex;align-items:center;gap:10px;margin:16px 0 10px;color:var(--sub-2);
+  font-size:11px;font-weight:800}
+.mode-or::before,.mode-or::after{content:"";flex:1;height:1px;background:var(--line)}
+.mq-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.mq{border:1px solid var(--line);border-radius:13px;padding:10px 11px;background:#FAFBFE}
+.mq-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--ink-2)}
+.mq-n{width:18px;height:18px;border-radius:6px;background:#E9F0FB;color:var(--blue-d);
+  font-size:10.5px;font-weight:800;display:grid;place-items:center;flex:none}
+.mq-opts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.mq-opt{display:flex;align-items:center;gap:5px;min-height:40px;padding:7px 9px;border-radius:10px;
+  border:1px solid var(--line);background:#fff;font-size:11.5px;font-weight:700;color:var(--ink-2);
+  text-align:left;line-height:1.35;word-break:keep-all}
+.mq-opt .mq-mark{flex:none;width:17px;height:17px;border-radius:5px;background:#F1F5FB;color:var(--sub);
+  font-size:10px;font-weight:800;display:grid;place-items:center}
+.mq-opt.on{border-color:#BBD7FF;background:#F2F8FF;color:var(--blue-d)}
+.mq-opt.on .mq-mark{background:var(--blue);color:#fff}
+
+/* 성향 시트 — 네 모드 */
+.ml-list{display:flex;flex-direction:column;gap:7px}
+.ml-item{display:flex;align-items:flex-start;gap:9px;width:100%;padding:10px 11px;border-radius:12px;
+  border:1px solid var(--line);background:#fff;text-align:left}
+.ml-item .ml-ic{flex:none;width:28px;height:28px;border-radius:9px;background:#F4F7FC;
+  display:grid;place-items:center;font-size:14px;line-height:1}
+.ml-item .ml-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ml-item .ml-tx b{font-size:12.5px;font-weight:800;color:var(--ink)}
+.ml-item .ml-tx small{font-size:11px;color:var(--sub);font-weight:650;line-height:1.4;word-break:keep-all}
+.ml-item .ml-now{font-size:9.5px;font-weight:800;color:#00806E;background:#E9F8F4;
+  border-radius:999px;padding:1px 6px;vertical-align:middle}
+.ml-item .ml-chk{flex:none;width:20px;height:20px;display:grid;place-items:center;color:var(--mint)}
+.ml-item.on{border-color:#BBE9E0;background:#F4FCFA}

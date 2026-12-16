@@ -1448,6 +1448,147 @@
     return map;
   };
 
+  /* ------------------------------------------- v39: 화면 성향 모드 (#15)
+     MBTI 16유형 대신 3문항으로 4가지 화면 모드를 고른다.
+     고른 값은 이 기기의 localStorage에만 둔다 — 여행 문서(trips/{code})에 쓰지 않으므로
+     Firestore 규칙(D.RULES)을 바꿀 필요도, 일행 화면을 바꿀 위험도 없다. */
+  Core.MODES = [
+    { key: 'balance', label: '기본', emoji: '🧭',
+      desc: '지금까지 쓰던 화면 그대로예요.',
+      detail: '일정 · 가계부 · 체크리스트를 한 가지 균형으로 보여 줘요.' },
+    { key: 'planner', label: '꼼꼼 계획형', emoji: '⏱️',
+      desc: '시간 · 이동 · 여유 경고를 위에 모아 보여 줘요.',
+      detail: '시간 박스·이동시간·여유 경고, 예약 D-day, 예산 진행률과 준비물을 화면 위쪽에 모아요.' },
+    { key: 'free', label: '여유 즉흥형', emoji: '🌊',
+      desc: '빡빡한 경고는 접고, 장소 · 메모 · 플랜B만 가볍게.',
+      detail: '빠듯한 이동·시간 경고는 접어 두고 핵심 장소, 동선 지도, 메모, 플랜B를 가볍게 보여 줘요.' },
+    { key: 'budget', label: '알뜰 정산형', emoji: '💰',
+      desc: '목표 예산 · 1인 정산 · 지출을 앞에 세워요.',
+      detail: '목표 예산 진행률과 1인당 정산, 지출·준비물 요약을 화면 위쪽에 세워요.' }
+  ];
+  Core.MODE_KEYS = Core.MODES.map(function (m) { return m.key; });
+  /** 모드 정보 — 모르는 값이면 기본(균형) */
+  Core.modeInfo = function (key) {
+    var k = String(key == null ? '' : key);
+    for (var i = 0; i < Core.MODES.length; i++) if (Core.MODES[i].key === k) return Core.MODES[i];
+    return Core.MODES[0];
+  };
+  /** 모드 키 정규화 — 모르는 값은 'balance' */
+  Core.modeKeyOf = function (key) { return Core.modeInfo(key).key; };
+
+  /* 성향 질문 3개 (10초 컷) — 각 질문의 A/B 하나씩 고른다 */
+  Core.STYLE_QUESTIONS = [
+    { id: 'q1', title: '일정 스타일', a: '시간·동선 딱딱 맞추기', b: '큰 틀만 정하고 여유롭게' },
+    { id: 'q2', title: '대안·밀도', a: '플랜B까지 꼼꼼히', b: '핵심 장소만 가볍게' },
+    { id: 'q3', title: '예산·준비물', a: '예산·준비물 꼼꼼 체크', b: '현장 지출·메모만 간단히' }
+  ];
+  /** 답변에서 A/B만 남긴다 (그 밖의 값은 버린다) */
+  Core.answersClean = function (ans) {
+    var out = {};
+    Core.STYLE_QUESTIONS.forEach(function (q) {
+      var v = ans && ans[q.id];
+      if (v === 'A' || v === 'B') out[q.id] = v;
+    });
+    return out;
+  };
+  Core.answersCount = function (ans) {
+    var c = Core.answersClean(ans);
+    return Object.keys(c).length;
+  };
+  /**
+   * 3문항 답변 → 화면 모드.
+   *  · 시간·대안이 모두 꼼꼼(A·A) → 꼼꼼 계획형
+   *  · 시간·대안이 모두 여유(B·B) → 예산을 꼼꼼히 봤으면 알뜰 정산형, 아니면 여유 즉흥형
+   *  · 섞여 있으면 예산·준비물을 꼼꼼히 봤을 때만 알뜰 정산형, 아니면 기본(균형)
+   *  · 답이 모자라면 기본(균형)
+   */
+  Core.modeFromAnswers = function (ans) {
+    var c = Core.answersClean(ans);
+    if (Core.answersCount(c) < Core.STYLE_QUESTIONS.length) return 'balance';
+    var strict = c.q1 === 'A', detail = c.q2 === 'A', money = c.q3 === 'A';
+    var planner = (strict ? 1 : 0) + (detail ? 1 : 0);
+    var free = (strict ? 0 : 1) + (detail ? 0 : 1);
+    if (planner >= 2) return 'planner';
+    if (free >= 2) return money ? 'budget' : 'free';
+    return money ? 'budget' : 'balance';
+  };
+
+  /* --- 기기에 저장 (여행마다 따로 · 로그인 없이도 동작) --- */
+  Core.modeKeyName = function (tripId) { return 'triplog.mode.' + String(tripId == null ? '' : tripId); };
+  Core.answersKeyName = function (tripId) { return 'triplog.style.' + String(tripId == null ? '' : tripId); };
+  /** 저장된 모드 읽기 — 없거나 저장소가 막혀 있으면 기본(균형) */
+  Core.modeRead = function (ls, tripId) {
+    var raw = null;
+    try { raw = (ls && ls.getItem) ? ls.getItem(Core.modeKeyName(tripId)) : null; } catch (e) { raw = null; }
+    return raw ? Core.modeKeyOf(raw) : 'balance';
+  };
+  /** 모드 저장 — 저장에 실패해도 이번 화면은 고른 모드로 쓴다(반환값은 적용된 키) */
+  Core.modeWrite = function (ls, tripId, key) {
+    var k = Core.modeKeyOf(key);
+    try { if (ls && ls.setItem) ls.setItem(Core.modeKeyName(tripId), k); } catch (e) {}
+    return k;
+  };
+  /** 저장된 답변 읽기 — 깨진 값은 빈 답변으로 본다 */
+  Core.answersRead = function (ls, tripId) {
+    var raw = null;
+    try { raw = (ls && ls.getItem) ? ls.getItem(Core.answersKeyName(tripId)) : null; } catch (e) { raw = null; }
+    if (!raw) return {};
+    try { return Core.answersClean(JSON.parse(raw)); } catch (e) { return {}; }
+  };
+  /** 답변 저장 (A/B만) */
+  Core.answersWrite = function (ls, tripId, ans) {
+    var clean = Core.answersClean(ans);
+    try { if (ls && ls.setItem) ls.setItem(Core.answersKeyName(tripId), JSON.stringify(clean)); } catch (e) {}
+    return clean;
+  };
+
+  /**
+   * 한 날의 요약 숫자 — 성향별 화면 위쪽 카드가 쓴다.
+   * (일정 수·첫/마지막 시각·이동 합계·빠듯한 구간·준비물·예약·예산)
+   */
+  Core.dayPlanSummary = function (trip, day, route) {
+    var data = (trip && trip.data) || {};
+    var items = Core.sortedSchedules(data, day);
+    var buffer = Core.bufferOf(trip);
+    var gaps = Core.travelGaps(items, route || null, buffer);
+    var travel = 0, tight = 0;
+    gaps.forEach(function (g) {
+      travel += Math.max(0, Number(g.travelMin) || 0);
+      if (g.tight) tight++;
+    });
+    var firstMin = null, lastMin = null, first = '';
+    var geo = 0, notes = 0, planB = 0;
+    items.forEach(function (it) {
+      var m = Core.timeMin(it.time);
+      if (m != null) {
+        if (firstMin == null || m < firstMin) { firstMin = m; first = String(it.time || ''); }
+        var box = Core.timeBoxOf(it);
+        var end = box ? box.end : m;
+        if (lastMin == null || end > lastMin) lastMin = end;
+      }
+      if (Core.hasGeo(it)) geo++;
+      if (String(it.memo || '').trim()) notes++;
+      if (Core.planBHas(it.planB)) planB++;
+    });
+    var undone = 0, done = 0;
+    (data.checklist || []).forEach(function (c) { if (c && c.done) done++; else undone++; });
+    var resCount = (data.reservations || []).length;
+    var next = resCount ? Core.nextDeadline(trip) : null;
+    return {
+      items: items.length, geo: geo, notes: notes, planB: planB,
+      firstTime: first, lastLabel: lastMin == null ? '' : Core.minLabel(lastMin),
+      travelMin: travel, bufferMin: buffer, tight: tight, gaps: gaps.length,
+      checklist: { total: undone + done, done: done, undone: undone },
+      reservations: {
+        count: resCount,
+        nextLabel: next ? String(next.label || '') : '',
+        nextTitle: next ? String((next.group && next.group.title) || '') : '',
+        nextTone: next ? String(next.tone || '') : ''
+      },
+      budget: Core.budgetStatus(trip, data)
+    };
+  };
+
   /* ------------------------------------------------------- 플랜B (대체 장소) */
   Core.PLANB_FIELDS = ['title', 'place', 'placeName', 'address', 'placeUrl', 'lat', 'lng', 'source'];
   /** 일정의 지금 장소 정보를 플랜B와 같은 모양으로 뽑는다 */

@@ -33,6 +33,7 @@
       '<span class="item" style="margin-left:auto">' + UI.avatarsHtml(trip.members, 4) + '</span>' +
     '</div>' +
     UI.peopleBarHtml(trip) + '</div>' +
+    UI.modeBarHtml(trip) +
     S.syncBar(trip) +
     S.departBanner(trip);
     return html;
@@ -374,8 +375,102 @@
   };
 
   /* ------------------------------------------------------------- 일정 탭 */
+  /* ----------------------------------- v39: 화면 성향(#15) 상단 요약 */
+  S.briefCell = function (k, v, sub, cls) {
+    return '<div class="mb-cell' + (cls ? ' ' + cls : '') + '">' +
+      '<span class="k">' + UI.esc(k) + '</span>' +
+      '<b>' + UI.esc(v) + '</b>' +
+      (sub ? '<small>' + UI.esc(sub) + '</small>' : '') + '</div>';
+  };
+  /** 꼼꼼 계획형: 시간·이동·여유 경고·예약 D-day·예산·준비물을 위에 모은다 */
+  S.plannerBrief = function (trip, s, info) {
+    var b = s.budget || {};
+    var budgetV = b.budget ? b.pct + '%' : '미정';
+    var budgetSub = b.budget
+      ? (b.state === 'over' ? '목표보다 ' + Core.won(b.over) + ' 초과' : '남은 ' + Core.won(Math.max(0, b.remaining)))
+      : '목표 예산 정하기';
+    var resV = s.reservations.count ? s.reservations.count + '건' : '없음';
+    var resSub = s.reservations.nextLabel
+      ? (s.reservations.nextTitle ? s.reservations.nextTitle + ' · ' : '') + s.reservations.nextLabel
+      : '예약 확인서를 모아 둬요';
+    var resCls = s.reservations.nextTone === 'red' ? 'warn' : s.reservations.nextTone === 'amber' ? 'amber' : '';
+    var tight = info && info.tight != null ? info.tight : s.tight;
+    var span = s.firstTime ? s.firstTime + (s.lastLabel ? ' ~ ' + s.lastLabel : '') : '시간 미정';
+    return '<div class="mode-brief planner" data-mode="planner">' +
+      '<div class="mb-head"><span class="mb-e" aria-hidden="true">⏱️</span><b>꼼꼼 계획형</b>' +
+        '<span class="hint">오늘 계획 점검</span></div>' +
+      '<div class="mb-grid">' +
+        S.briefCell('오늘 일정', s.items + '개', span) +
+        S.briefCell('이동 합계', s.travelMin ? '약 ' + Core.durLabel(s.travelMin) : '이동 없음',
+          s.bufferMin ? '여유 ' + s.bufferMin + '분 포함' : '여유 없이 계산') +
+        S.briefCell('빠듯한 구간', tight + '곳', tight ? '아래 빨간 카드에서 확인' : '여유가 충분해요', tight ? 'warn' : 'ok') +
+        S.briefCell('예약 D-day', resV, resSub, resCls) +
+        S.briefCell('준비물', s.checklist.undone ? s.checklist.undone + '개 남음' : '다 챙겼어요',
+          s.checklist.total ? s.checklist.done + '/' + s.checklist.total + ' 완료' : '체크리스트가 비어 있어요') +
+        S.briefCell('예산', budgetV, budgetSub, b.state === 'over' ? 'warn' : b.state === 'warn' ? 'amber' : '')
+      '</div>' +
+      '<div class="mb-links">' +
+        '<button type="button" class="btn xs btn-soft" data-action="tab" data-tab="check">준비물</button>' +
+        '<button type="button" class="btn xs btn-soft" data-action="tab" data-tab="money">예산·지출</button>' +
+        (s.reservations.count ? '<button type="button" class="btn xs btn-ghost" data-action="open-reserve-dash">예약 현황</button>' : '') +
+      '</div>' +
+    '</div>';
+  };
+  /** 여유 즉흥형: 핵심 장소·메모·플랜B·동선만 가볍게 */
+  S.freeBrief = function (trip, s, info) {
+    var items = (info && info.items) || [];
+    var picks = items.filter(function (it) { return String(it.title || '').trim(); }).slice(0, 6);
+    var chips = picks.map(function (it) {
+      return '<span class="mb-chip">' + (it.time ? '<b>' + UI.esc(it.time) + '</b>' : '') +
+        UI.esc(it.title) + (Core.planBHas(it.planB) ? ' ' + UI.icon('swap', 11) : '') + '</span>';
+    }).join('');
+    var hidden = ((info && info.tight) || 0) + ((info && info.overlaps) || 0);
+    return '<div class="mode-brief free" data-mode="free">' +
+      '<div class="mb-head"><span class="mb-e" aria-hidden="true">🌊</span><b>여유 즉흥형</b>' +
+        '<span class="hint">핵심만 가볍게</span></div>' +
+      (chips ? '<div class="mb-chips">' + chips + '</div>'
+        : '<div class="hintline">오늘은 아직 정한 곳이 없어요. 가고 싶은 곳만 가볍게 담아 보세요.</div>') +
+      '<div class="mb-line">' +
+        (s.geo ? '<span>' + UI.icon('pin', 12) + '지도 ' + s.geo + '곳</span>' : '') +
+        (s.notes ? '<span>' + UI.icon('edit', 12) + '메모 ' + s.notes + '개</span>' : '') +
+        (s.planB ? '<span>' + UI.icon('swap', 12) + '플랜B ' + s.planB + '개</span>' : '') +
+      '</div>' +
+      (hidden ? '<div class="mb-soft">' + UI.icon('check', 12) + '빡빡한 경고 ' + hidden + '건은 접어 두었어요</div>' : '') +
+    '</div>';
+  };
+  /** 알뜰 정산형: 일정 위에는 돈 요약 한 줄만 (자세한 건 가계부에서) */
+  S.budgetLine = function (trip, s) {
+    var b = s.budget || {};
+    var n = (trip.members || []).length;
+    var avg = n ? Math.round((b.spent || 0) / n) : 0;
+    var tone = b.state === 'over' ? 'red' : b.state === 'warn' ? 'amber' : 'ok';
+    return '<div class="mode-brief budget lite" data-mode="budget">' +
+      '<div class="mb-head"><span class="mb-e" aria-hidden="true">💰</span><b>알뜰 정산형</b>' +
+        '<span class="hint">돈은 가계부에서</span></div>' +
+      '<div class="mb-line big">' +
+        '<span><b>' + Core.won(b.total || 0) + '</b> 총 지출</span>' +
+        (n ? '<span>1인 평균 <b>' + Core.won(avg) + '</b></span>' : '') +
+        (b.budget ? '<span class="bud-pill ' + tone + '">목표 ' + b.pct + '%</span>' : '') +
+      '</div>' +
+      '<div class="mb-links"><button type="button" class="btn xs btn-soft" data-action="tab" data-tab="money">가계부 열기</button></div>' +
+    '</div>';
+  };
+  S.modeBrief = function (trip, day, info) {
+    info = info || {};
+    var mode = Core.modeKeyOf(info.mode);
+    if (mode === 'balance') return '';
+    var s = Core.dayPlanSummary(trip, day, info.route || null);
+    if (mode === 'planner') return S.plannerBrief(trip, s, info);
+    if (mode === 'free') return S.freeBrief(trip, s, info);
+    return S.budgetLine(trip, s);
+  };
+
   S.schedule = function (trip, view) {
+    view = view || {};
     var day = view.day || S.defaultDay(trip);
+    /* v39: 화면 성향(#15) — 고른 모드에 따라 위쪽 요약과 경고 표시가 달라진다 */
+    var mode = Core.modeKeyOf(view.mode || UI.modeOf(trip));
+    var light = mode === 'free';
     var items = Core.sortedSchedules(trip.data, day);
     var pairs = Core.overlapPairs(items);
     var overIds = {};
@@ -390,12 +485,13 @@
     tights.forEach(function (g) { tightBy[g.bId] = g; });
     var html = '';
     html += '<div class="body">';
+    html += S.modeBrief(trip, day, { mode: mode, items: items, tight: tights.length, overlaps: pairs.length, route: S.routeStateOf(items).route });
     html += S.reserveBar(trip);
     html += S.reserveDashBar(trip);
     html += S.overviewBar(trip);
     html += S.dayChips(trip, day, 'pick-day');
     if (day !== 'prep') html += S.weatherCard(trip, day);
-    html += S.bufferRow(trip, buffer);
+    if (!light) html += S.bufferRow(trip, buffer);
     html += '<div class="row between" style="margin:14px 2px 6px">' +
       '<span class="tiny muted">' + Core.daySubLabel(trip, day) + '</span>' +
       '<span class="row" style="gap:10px">' +
@@ -409,7 +505,7 @@
 
     if (day !== 'prep') html += S.routePanel(trip, day, items, view);
 
-    if (pairs.length) {
+    if (pairs.length && !light) {
       html += '<div class="warn-bar">' + UI.icon('clock', 16) +
         '<span><b>시간이 겹치는 일정 ' + pairs.length + '쌍</b> — ' +
         pairs.map(function (p) { return p.aTime + ' ' + p.aTitle + ' / ' + p.bTime + ' ' + p.bTitle; }).join(', ') +
@@ -424,7 +520,7 @@
       var hs = Core.hoursStatus(it.hours, dayISO, it.time);
       if (hs.warn) hoursIssues.push({ it: it, detail: hs.detail, label: hs.label });
     });
-    if (hoursIssues.length) {
+    if (hoursIssues.length && !light) {
       html += '<div class="warn-bar hours">' + UI.icon('bell', 16) +
         '<span><b>영업시간·휴무를 확인할 일정 ' + hoursIssues.length + '개</b><br>' +
         hoursIssues.map(function (x) {
@@ -433,7 +529,7 @@
         '<br><small>방문 시간을 옮기거나 다른 날로 보내 보세요. 저장은 그대로 되었어요.</small></span></div>';
     }
 
-    if (tights.length) {
+    if (tights.length && !light) {
       html += '<div class="warn-bar tight">' + UI.icon('clock', 16) +
         '<span><b>이동 시간이 빠듯한 구간 ' + tights.length + '곳</b><br>' +
         tights.map(function (g) {
@@ -445,6 +541,17 @@
         '<br><small>일정을 조금 늦추거나 여유 시간을 줄여 보세요. 저장은 그대로 되었어요.</small></span></div>';
     }
 
+    /* v39: 여유 즉흥형 — 빡빡한 경고는 접고 안내 한 줄만 남긴다 */
+    if (light) {
+      var hidden = tights.length + pairs.length + hoursIssues.length;
+      if (hidden) {
+        html += '<div class="mode-soft-note">' + UI.icon('check', 15) +
+          '<span><b>빡빡한 경고 ' + hidden + '건은 접어 두었어요</b><br>' +
+            '<small>지금은 장소·메모·플랜B 중심으로 가볍게 보고 있어요.</small></span>' +
+          '<button type="button" class="btn xs btn-ghost" data-action="mode-set" data-mode="planner">꼼꼼히 보기</button></div>';
+      }
+    }
+
     if (!items.length) {
       html += '<div class="empty" style="margin-top:6px">' +
         '<div class="emo">🗺️</div>' +
@@ -454,8 +561,8 @@
           UI.icon('plus') + '일정 추가</button></div>' +
       '</div>';
     } else {
-      html += '<div class="tl" id="tl-list" data-day="' + UI.esc(day) + '">' + items.map(function (it, i) {
-        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, tightBy[it.id] || null);
+      html += '<div class="tl mode-' + mode + '" id="tl-list" data-day="' + UI.esc(day) + '">' + items.map(function (it, i) {
+        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, light ? null : (tightBy[it.id] || null));
       }).join('') + '</div>';
       html += '<button class="btn btn-ghost" data-action="add-schedule" data-day="' + day + '" style="margin-top:6px">' +
         UI.icon('plus') + '일정 추가</button>';

@@ -55,6 +55,9 @@
     var members = trip.members || [];
 
     var html = '<div class="body">';
+    /* v39: 알뜰 정산형(#15) — 지출·준비물 요약을 먼저 */
+    var mode = Core.modeKeyOf((view && view.mode) || UI.modeOf(trip));
+    if (mode === 'budget') html += S.checkMoneyBrief(trip);
     html += '<div class="card pad">' +
       '<div class="row between" style="margin-bottom:9px">' +
         '<span style="font-size:14px;font-weight:750">준비물 <span class="muted" style="font-weight:600">' + done + '/' + items.length + '</span></span>' +
@@ -117,6 +120,28 @@
     html += '</div>';
     return html;
   };
+  /* ----------------------------------- v39: 화면 성향(#15) 알뜰 정산형 요약 */
+  S.checkMoneyBrief = function (trip) {
+    var t = Core.totals(trip, trip.data);
+    var b = Core.budgetStatus(trip, trip.data);
+    var n = (trip.members || []).length;
+    var avg = n ? Math.round(t.shared / n) : 0;
+    var tone = b.state === 'over' ? 'red' : b.state === 'warn' ? 'amber' : 'ok';
+    return '<div class="mode-brief budget lite" data-mode="budget">' +
+      '<div class="mb-head"><span class="mb-e" aria-hidden="true">💰</span><b>알뜰 정산형</b>' +
+        '<span class="hint">지출 요약</span></div>' +
+      '<div class="mb-line big">' +
+        '<span><b>' + Core.won(t.total) + '</b> 총 지출</span>' +
+        (n ? '<span>1인 평균 <b>' + Core.won(avg) + '</b></span>' : '') +
+        (b.budget ? '<span class="bud-pill ' + tone + '">목표 ' + b.pct + '%</span>' : '') +
+      '</div>' +
+      '<div class="mb-links">' +
+        '<button type="button" class="btn xs btn-soft" data-action="tab" data-tab="money">가계부 열기</button>' +
+        (b.budget ? '' : '<button type="button" class="btn xs btn-ghost" data-action="set-budget">목표 예산 정하기</button>') +
+      '</div>' +
+    '</div>';
+  };
+
   /* --------------------------- v35: 여행 보조 정보 (시차·전압·긴급연락처·로밍) */
   /** 여행지 기준 시차·전압·로밍 체크·주요 긴급연락처 + 내 메모 (체크리스트 탭 상단) */
   S.travelInfoCard = function (trip) {

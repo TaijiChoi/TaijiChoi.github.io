@@ -359,6 +359,63 @@
     return html;
   };
 
+  /* ---------------------------------------------- v39: 화면 성향 모드 (#15)
+     고른 모드는 이 기기의 localStorage에만 둔다 (여행 문서·Firestore 규칙과 무관). */
+  UI.modeOf = function (trip) {
+    return Core.modeRead(root.localStorage, trip && trip.id);
+  };
+  UI.modeSet = function (trip, key) {
+    return Core.modeWrite(root.localStorage, trip && trip.id, key);
+  };
+  /** 여행 화면 위쪽의 성향 줄 — 지금 모드와 '바꾸기' */
+  UI.modeBarHtml = function (trip, mode) {
+    var m = Core.modeInfo(mode || UI.modeOf(trip));
+    return '<button type="button" class="mode-bar" data-action="open-mode" aria-label="화면 성향 바꾸기">' +
+      '<span class="mb-ic" aria-hidden="true">' + m.emoji + '</span>' +
+      '<span class="mb-tx"><b>화면 성향 · ' + UI.esc(m.label) + '</b>' +
+        '<small>' + UI.esc(m.desc) + '</small></span>' +
+      '<span class="mb-bt">바꾸기</span>' +
+    '</button>';
+  };
+  /** 3문항 — 고른 답은 aria-pressed·on 클래스로 보여 준다 */
+  UI.modeQuestionsHtml = function (ans, opts) {
+    opts = opts || {};
+    var a = Core.answersClean(ans);
+    return '<div class="mq-list">' + Core.STYLE_QUESTIONS.map(function (q, i) {
+      return '<div class="mq" data-q="' + q.id + '">' +
+        '<div class="mq-title"><span class="mq-n">' + (i + 1) + '</span>' + UI.esc(q.title) + '</div>' +
+        '<div class="mq-opts">' + [['A', q.a], ['B', q.b]].map(function (o) {
+          var on = a[q.id] === o[0];
+          return '<button type="button" class="mq-opt' + (on ? ' on' : '') + '" data-action="mode-answer"' +
+            ' data-q="' + q.id + '" data-v="' + o[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+            '<span class="mq-mark">' + (o[0] === 'A' ? 'A' : 'B') + '</span>' + UI.esc(o[1]) + '</button>';
+        }).join('') + '</div>' +
+      '</div>';
+    }).join('') + '</div>' +
+    '<button type="button" class="btn btn-primary mt8" data-action="mode-answers-apply"' +
+      (Core.answersCount(a) < Core.STYLE_QUESTIONS.length ? ' disabled' : '') + '>' +
+      (opts.applyLabel || '이 답으로 화면 정하기') + '</button>' +
+    '<div class="hintline" id="mode-ans-hint">' +
+      (Core.answersCount(a) < Core.STYLE_QUESTIONS.length
+        ? '세 질문에 하나씩 고르면 모드를 정해 드려요. 건너뛰어도 지금 화면 그대로 써요.'
+        : '고른 답이면 <b>' + UI.esc(Core.modeInfo(Core.modeFromAnswers(a)).label) + '</b> 화면이 돼요.') +
+    '</div>';
+  };
+  /** 네 가지 모드 — 지금 모드에 체크 */
+  UI.modeListHtml = function (mode) {
+    var cur = Core.modeKeyOf(mode);
+    return '<div class="ml-list">' + Core.MODES.map(function (m) {
+      var on = m.key === cur;
+      return '<button type="button" class="ml-item' + (on ? ' on' : '') + '" data-action="mode-set"' +
+        ' data-mode="' + m.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="ml-ic" aria-hidden="true">' + m.emoji + '</span>' +
+        '<span class="ml-tx"><b>' + UI.esc(m.label) + (on ? ' <span class="ml-now">지금</span>' : '') + '</b>' +
+          '<small>' + UI.esc(m.detail) + '</small></span>' +
+        '<span class="ml-chk" aria-hidden="true">' + (on ? UI.icon('check', 15) : '') + '</span>' +
+      '</button>';
+    }).join('') + '</div>';
+  };
+
   UI.tripCardHtml = function (trip, user) {
     var t = Core.totals(trip, trip.data);
     var dday = Core.dday(trip);
