@@ -55,7 +55,18 @@
   }
   function noOverflow(label) {
     var d = f.contentDocument;
-    ok(d.documentElement.scrollWidth <= wins + 1, '가로 스크롤 없음 · ' + label, d.documentElement.scrollWidth + ' / ' + wins);
+    var bad = [];
+    if (d.documentElement.scrollWidth > wins + 1) {
+      Array.prototype.forEach.call(d.querySelectorAll('#screen *'), function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.width > 0 && (r.right > wins + 1 || r.left < -1) && !el.closest('.chips')) {
+          var nm = el.className && el.className.baseVal === undefined ? el.className : el.tagName;
+          if (bad.indexOf(nm) < 0) bad.push(nm);
+        }
+      });
+    }
+    ok(d.documentElement.scrollWidth <= wins + 1, '가로 스크롤 없음 · ' + label,
+      d.documentElement.scrollWidth + ' / ' + wins + (bad.length ? ' · ' + bad.slice(0, 5).join(',') : ''));
   }
   function hit(sel, label) {
     var el = q(sel);
@@ -130,7 +141,6 @@
       await sleep(300);
     }
     ok(w.TL.Auth.signedIn(), '가짜 로그인 상태');
-    ev39('연결 대체', 'TL.Store.connect = function (t) { var x = TL.Store.trip(t); if (x && !x.remoteCode) { x.remoteCode = "QA9001"; x.inviteCode = "QA9001"; } return Promise.resolve({ code: x && x.remoteCode }); };');
 
     // 성향 테스트용 여행 (시간이 빠듯한 구간·예산·준비물·예약을 넣는다)
     tripId = w.eval([
