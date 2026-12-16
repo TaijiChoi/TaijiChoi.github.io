@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트립로그 QA — 화면 성향(v39 #15) 390x844</title>
+<style>
+  html,body{margin:0;background:#0F172A;color:#E5EDFB;font-family:-apple-system,"Malgun Gothic",sans-serif}
+  #wrap{display:flex;gap:16px;align-items:flex-start;padding:12px}
+  iframe{width:390px;height:844px;border:0;border-radius:14px;background:#fff;flex:none}
+  #out{margin:0;padding:12px;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-width:640px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <iframe id="app" src="../index.html?qa=1" title="트립로그 390x844"></iframe>
+  <pre id="out">running…</pre>
+</div>
+<script>
+(function () {
+  'use strict';
+  var out = document.getElementById('out');
+  var lines = [], pass = 0, fails = [], errs = [];
+  var f = document.getElementById('app');
+  var wins = 390;
+
+  function log(tag, msg, extra) {
+    lines.push(tag + ' ' + msg + (extra != null && extra !== '' ? '  [' + extra + ']' : ''));
+    out.textContent = lines.join('\n');
+  }
+  function ok(cond, msg, extra) {
+    if (cond) { pass++; log('PASS', msg); }
+    else { fails.push(msg + (extra != null ? ' :: ' + extra : '')); log('FAIL', msg, extra); }
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function q(sel) { try { return f.contentDocument.querySelector(sel); } catch (e) { return null; } }
+  function qa(sel) { try { return Array.prototype.slice.call(f.contentDocument.querySelectorAll(sel)); } catch (e) { return []; } }
+  function text(sel) { var el = q(sel); return el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
+  function ready() {
+    try { var w = f.contentWindow; return !!(w && w.TL && w.TL.App && w.document.getElementById('screen')); }
+    catch (e) { return false; }
+  }
+  async function waitReady(ms) {
+    var t0 = Date.now();
+    while (Date.now() - t0 < (ms || 9000)) { if (ready()) return true; await sleep(60); }
+    return false;
+  }
+  async function click(sel) {
+    var el = typeof sel === 'string' ? q(sel) : sel;
+    if (!el) throw new Error('없음: ' + sel);
+    el.scrollIntoView({ block: 'center' });
+    el.click();
+    await sleep(160);
+  }
+  function noOverflow(label) {
+    var d = f.contentDocument;
+    ok(d.documentElement.scrollWidth <= wins + 1, '가로 스크롤 없음 · ' + label, d.documentElement.scrollWidth + ' / ' + wins);
+  }
+  function hit(sel, label) {
+    var el = q(sel);
+    if (!el) { ok(false, '요소 있음 · ' + label); return; }
+    el.scrollIntoView({ block: 'center' });
+    var r = el.getBoundingClientRect();
+    var at = f.contentDocument.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+    ok(!!at && (at === el || el.contains(at)), '가려지지 않고 누를 수 있음 · ' + label, at ? (at.className || at.tagName) : 'none');
+  }
+  function mode() { var w = f.contentWindow; return w.localStorage.getItem('triplog.mode.' + w.__qaTrip); }
+
+  window.__QA = { pass: 0, fails: [], lines: lines, done: false };
+
+  async function boot() {
+    await waitReady();
+    var w = f.contentWindow;
+    try { w.localStorage.clear(); } catch (e) {}
+    try {
+      var regs = await w.navigator.serviceWorker.getRegistrations();
+      for (var i = 0; i < regs.length; i++) { try { await regs[i].unregister(); } catch (e2) {} }
+      var ks = await w.caches.keys();
+      await Promise.all(ks.map(function (k) { return caches.delete(k); }));
+    } catch (e) {}
+    await new Promise(function (res) {
+      var done = false;
+      function on() { if (done) return; done = true; f.removeEventListener('load', on); res(); }
+      f.addEventListener('load', on);
+      f.src = '../index.html?qa=1&t=' + Date.now();
+      setTimeout(function () { if (!done) { done = true; f.removeEventListener('load', on); res(); } }, 9000);
+    });
+    await waitReady();
+    w = f.contentWindow;
+    w.addEventListener('error', function (e) { errs.push('error: ' + (e.message || e.type)); });
+    w.addEventListener('unhandledrejection', function (e) { errs.push('rejection: ' + ((e.reason && e.reason.message) || e.reason)); });
+    var cerr = w.console.error;
+    w.console.error = function () { errs.push('console.error: ' + Array.prototype.join.call(arguments, ' ')); cerr.apply(w.console, arguments); };
+    wins = w.innerWidth;
+    ok(ready(), '앱 부팅');
+    ok(wins === 390, '뷰포트 390', wins);
+    if (!ready()) return finish();
+
+    // 실제 Firebase 대신 가짜 계정·연결 (사용자 프로젝트에 아무것도 만들지 않는다)
+    w.eval([
+      'globalThis.__qaIOState = { docs:{}, writes:[] };',
+      'globalThis.__qaIO = {',
+      '  writeDoc: function (p, d) { __qaIOState.docs[p.join("/")] = Object.assign({}, __qaIOState.docs[p.join("/")] || {}, d); __qaIOState.writes.push(p.join("/")); return Promise.resolve(true); },',
+      '  deleteDoc: function (p) { delete __qaIOState.docs[p.join("/")]; return Promise.resolve(true); },',
+      '  subscribeColl: function (p, cb) { cb([]); return function () {}; }',
+      '};',
+      'TL.Account.testSetIO(__qaIO);',
+      'TL.Auth.setProvider({',
+      '  google: function () { TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" }); return Promise.resolve({ method:"popup" }); },',
+      '  googleRedirect: function () { TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" }); return Promise.resolve({ method:"redirect" }); },',
+      '  emailSignIn: function (e, p) { TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:e }); return Promise.resolve(TL.Auth.currentUser()); },',
+      '  emailSignUp: function (e, p, n) { TL.Auth.testSignIn({ uid:"qa1", displayName:n, email:e }); return Promise.resolve(TL.Auth.currentUser()); },',
+      '  resetPassword: function () { return Promise.resolve(true); },',
+      '  signOut: function () { TL.Auth.testSignOut(); return Promise.resolve(true); }',
+      '});',
+      'TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" });',
+      'TL.Store.connect = function (tripId) { var t = TL.Store.trip(tripId); if (t && !t.remoteCode) { t.remoteCode = "QA9" + (tripId || "").slice(-3); t.inviteCode = t.remoteCode; } return Promise.resolve({ code: t && t.remoteCode }); };'
+    ].join('\n'));
+    await sleep(300);
+    ok(w.TL.Auth.signedIn(), '가짜 로그인 상태');
+
+    // 성향 테스트용 여행 (시간이 빠듯한 구간·예산·준비물·예약을 넣는다)
+    w.eval([
+      'var t39 = TL.Store.createTrip({ name:"성향 QA 여행", destination:"교토", startDate:"2026-12-05", endDate:"2026-12-08", members:[{id:"a",name:"나"},{id:"b",name:"친구"}] });',
+      'globalThis.__qaTrip = t39.id;',
+      'TL.Store.updateTrip(t39.id, { bufferMin:15, budgetKRW:300000 });',
+      'TL.Store.add(t39.id,"schedules",{dayKey:"d1",time:"10:00",endTime:"11:00",title:"후시미 이나리",category:"etc",lat:34.9671,lng:135.7727,memo:"입장권 예매"});',
+      'TL.Store.add(t39.id,"schedules",{dayKey:"d1",time:"11:10",title:"라멘 점심",category:"food",lat:34.9858,lng:135.7588});',
+      'TL.Store.add(t39.id,"schedules",{dayKey:"d1",time:"15:00",title:"기온 거리",category:"etc"});',
+      'TL.Store.add(t39.id,"expenses",{dayKey:"d1",amount:120000,currency:"KRW",rate:1,category:"food",payerId:"a",sharedWith:["a","b"],title:"점심"});',
+      'TL.Store.add(t39.id,"checklist",{text:"여권",done:false});',
+      'TL.Store.add(t39.id,"checklist",{text:"어댑터",done:true});',
+      'TL.Store.add(t39.id,"reservations",{title:"교토 숙소",useDate:"2026-12-05",cancelBy:"2026-12-03",confirmNo:"ABC123"});',
+      'TL.App.openTrip(t39.id);'
+    ].join('\n'));
+    await sleep(500);
+    ok(!!q('[data-action="open-mode"]'), '여행 화면 위 성향 줄');
+    ok(text('.mode-bar').indexOf('화면 성향 · 기본') >= 0, '기본 모드로 시작', text('.mode-bar').slice(0, 60));
+    hit('.mode-bar', '성향 줄');
+    noOverflow('기본 일정 탭');
+
+    /* ---- 기본(균형): 기존 화면 그대로 ---- */
+    ok(!q('.mode-brief'), '기본: 위쪽 요약 카드 없음');
+    ok(!!q('.warn-bar.tight'), '기본: 빠듯한 이동 경고 그대로');
+    ok(!!q('.buffer-row'), '기본: 일정 사이 여유 줄 그대로');
+    var baseSched = f.contentDocument.getElementById('screen').innerHTML;
+
+    /* ---- 시트: 3문항 + 네 모드 ---- */
+    await click('.mode-bar');
+    ok(!!q('.sheet'), '성향 시트 열림');
+    ok(qa('[data-action="mode-answer"]').length === 6, '3문항 × 선택 2개', qa('[data-action="mode-answer"]').length);
+    ok(qa('[data-action="mode-set"]').length === 4, '네 가지 모드', qa('[data-action="mode-set"]').length);
+    var sheetTx = text('.sheet-body');
+    ok(['기본', '꼼꼼 계획형', '여유 즉흥형', '알뜰 정산형'].every(function (x) { return sheetTx.indexOf(x) >= 0; }), '쉬운 한국어 모드 이름');
+    ok(sheetTx.indexOf('INTJ') < 0 && sheetTx.indexOf('INFJ') < 0, 'MBTI 약어 강요 없음');
+    ok(sheetTx.indexOf('이 기기에만') >= 0, '기기에만 저장 안내');
+    noOverflow('성향 시트');
+
+    /* ---- 3문항으로 꼼꼼 계획형 ---- */
+    await click('[data-action="mode-answer"][data-q="q1"][data-v="A"]');
+    await click('[data-action="mode-answer"][data-q="q2"][data-v="A"]');
+    await click('[data-action="mode-answer"][data-q="q3"][data-v="A"]');
+    await sleep(120);
+    ok(qa('.mq-opt.on').length === 3, '고른 답 3개 표시', qa('.mq-opt.on').length);
+    ok(text('.sheet-body').indexOf('꼼꼼 계획형') >= 0, '답에 맞는 모드 미리보기');
+    await click('[data-action="mode-answers-apply"]');
+    ok(!q('.modal'), '적용하면 시트 닫힘');
+    ok(mode() === 'planner', '적용: 기기에 저장', mode());
+    ok(!!q('.mode-brief.planner'), '꼼꼼 계획형: 위쪽 요약 카드');
+    var bTx = text('.mode-brief.planner');
+    ok(['오늘 일정', '이동 합계', '빠듯한 구간', '예약 D-day', '준비물', '예산'].every(function (x) { return bTx.indexOf(x) >= 0; }), '꼼꼼 계획형: 시간·이동·예약·준비물·예산 칸');
+    ok(!!q('.warn-bar.tight'), '꼼꼼 계획형: 빠듯한 경고 그대로');
+    ok(!!q('.buffer-row'), '꼼꼼 계획형: 여유 줄 그대로');
+    ok(text('.mode-bar').indexOf('꼼꼼 계획형') >= 0, '헤더 라벨도 바뀜', text('.mode-bar').slice(0, 50));
+    noOverflow('꼼꼼 계획형');
+    hit('.mode-brief.planner .mb-links [data-action="tab"][data-tab="check"]', '준비물 바로가기');
+
+    /* ---- 여유 즉흥형 ---- */
+    await click('.mode-bar');
+    await click('[data-action="mode-set"][data-mode="free"]');
+    ok(mode() === 'free', '여유 즉흥형: 저장', mode());
+    ok(!!q('.mode-brief.free'), '여유 즉흥형: 가벼운 요약 카드');
+    ok(!q('.warn-bar.tight'), '여유 즉흥형: 빠듯한 경고 접음');
+    ok(!q('.buffer-row'), '여유 즉흥형: 여유 줄 없음');
+    ok(!!q('.mode-soft-note'), '여유 즉흥형: 접은 경고 안내');
+    ok(qa('.tl-item').length >= 2, '여유 즉흥형: 일정 카드는 그대로', qa('.tl-item').length);
+    noOverflow('여유 즉흥형');
+
+    /* ---- 접은 안내에서 바로 꼼꼼 계획형으로 ---- */
+    await click('.mode-soft-note [data-action="mode-set"]');
+    ok(mode() === 'planner', '접은 안내의 꼼꼼히 보기로 전환', mode());
+    ok(!!q('.mode-brief.planner'), '전환 뒤 요약 카드');
+
+    /* ---- 알뜰 정산형: 가계부·체크리스트 ---- */
+    await click('.mode-bar');
+    await click('[data-action="mode-set"][data-mode="budget"]');
+    ok(mode() === 'budget', '알뜰 정산형: 저장', mode());
+    ok(!!q('.mode-brief.budget.lite'), '알뜰 정산형: 일정 위 돈 한 줄');
+    await click('[data-action="tab"][data-tab="money"]');
+    await sleep(250);
+    ok(!!q('.mode-brief.budget'), '알뜰 정산형: 가계부 맨 위 돈 요약');
+    var mTx = text('.mode-brief.budget');
+    ok(mTx.indexOf('1인 평균') >= 0 && mTx.indexOf('정산 송금') >= 0, '알뜰 정산형: 1인 평균·정산 송금', mTx.slice(0, 80));
+    ok(!!q('.mode-brief.budget .bud-bar'), '알뜰 정산형: 목표 예산 진행률');
+    ok(text('#screen').indexOf('정산 (N/1)') >= 0, '알뜰 정산형: 기존 정산 카드도 그대로');
+    noOverflow('알뜰 정산형 가계부');
+    await click('[data-action="tab"][data-tab="check"]');
+    await sleep(250);
+    ok(!!q('.mode-brief.budget'), '알뜰 정산형: 체크리스트 위 지출 요약');
+    ok(text('#screen').indexOf('준비물') >= 0, '알뜰 정산형: 준비물 목록 그대로');
+    noOverflow('알뜰 정산형 체크리스트');
+
+    /* ---- 기본으로 되돌리기 (기존 화면 그대로) ---- */
+    await click('.mode-bar');
+    await click('[data-action="mode-set"][data-mode="balance"]');
+    ok(mode() === 'balance', '기본으로 복귀 저장', mode());
+    await click('[data-action="tab"][data-tab="schedule"]');
+    await sleep(250);
+    ok(!q('.mode-brief'), '기본: 요약 카드 없음');
+    ok(f.contentDocument.getElementById('screen').innerHTML.indexOf('mode-bar') >= 0, '기본: 성향 줄은 남아 있음');
+
+    /* ---- 새로고침해도 고른 모드가 남는다 ---- */
+    var TRIPID = w.__qaTrip;
+    await click('.mode-bar');
+    await click('[data-action="mode-set"][data-mode="planner"]');
+    ok(mode() === 'planner', '새로고침 전 모드', mode());
+    await new Promise(function (res) {
+      var done = false;
+      function on() { if (done) return; done = true; f.removeEventListener('load', on); res(); }
+      f.addEventListener('load', on);
+      f.src = '../index.html?qa=1&t=' + Date.now() + '#/t/' + TRIPID + '/schedule';
+      setTimeout(function () { if (!done) { done = true; f.removeEventListener('load', on); res(); } }, 9000);
+    });
+    await waitReady();
+    w = f.contentWindow;
+    w.eval('TL.Auth.testSignIn({ uid:"qa1", displayName:"테스트 재원", email:"qa@example.com" });');
+    await sleep(300);
+    w.eval('TL.App.openTrip("' + TRIPID + '");');
+    await sleep(500);
+    ok(w.localStorage.getItem('triplog.mode.' + TRIPID) === 'planner', '새로고침 뒤에도 모드 유지', w.localStorage.getItem('triplog.mode.' + TRIPID));
+    ok(!!q('.mode-brief.planner'), '새로고침 뒤 꼼꼼 계획형 화면');
+    ok(text('.mode-bar').indexOf('꼼꼼 계획형') >= 0, '새로고침 뒤 헤더 라벨');
+
+    /* ---- 자원·오류 ---- */
+    var res = w.performance.getEntriesByType('resource').filter(function (r) { return /\.(js|css)(\?|$)/.test(r.name); });
+    var bad = res.filter(function (r) { return r.responseStatus && r.responseStatus !== 200; });
+    ok(res.length >= 9, 'JS/CSS 자원 수', res.length);
+    ok(bad.length === 0, 'JS/CSS 200 OK', bad.map(function (b) { return b.responseStatus + ' ' + b.name; }).join(', '));
+    ok(errs.length === 0, '콘솔 오류 0건', errs.slice(0, 4).join(' | '));
+    finish();
+  }
+
+  function finish() {
+    var summary = pass + ' passed, ' + fails.length + ' failed';
+    lines.push('---- ' + summary + ' ----');
+    out.textContent = lines.join('\n');
+    window.__QA = { pass: pass, fails: fails, lines: lines, done: true, summary: summary };
+    document.title = 'QA ' + summary;
+  }
+
+  boot().catch(function (e) {
+    ok(false, 'QA 실행 중 예외', (e && e.message) || String(e));
+    finish();
+  });
+})();
+</script>
+</body>
+</html>
