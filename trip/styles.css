@@ -1127,7 +1127,7 @@ body.dragging{user-select:none;-webkit-user-select:none}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ng-row .btn.xs{height:26px;font-size:11px;padding:0 9px;flex:none}
 
-/* ============================================= v39: 화면 성향 모드 (#15) */
+/* ============================================= v40: 화면 성향 모드 (#15) */
 /* 여행 화면 위쪽의 성향 줄 */
 .mode-bar{display:flex;align-items:center;gap:9px;width:calc(100% - 28px);margin:8px 14px 0;
   padding:9px 12px;border-radius:14px;border:1px solid var(--line);background:#fff;

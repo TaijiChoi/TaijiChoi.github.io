@@ -359,7 +359,7 @@
     return html;
   };
 
-  /* ---------------------------------------------- v39: 화면 성향 모드 (#15)
+  /* ---------------------------------------------- v40: 화면 성향 모드 (#15)
      고른 모드는 이 기기의 localStorage에만 둔다 (여행 문서·Firestore 규칙과 무관). */
   UI.modeOf = function (trip) {
     return Core.modeRead(root.localStorage, trip && trip.id);

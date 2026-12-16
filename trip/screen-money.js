@@ -17,7 +17,7 @@
     if (catFilter !== 'all' && !Core.EXP_CATS.some(function (c) { return c.key === catFilter; })) catFilter = 'all';
     var html = '<div class="body">';
 
-    /* ---- v39: 알뜰 정산형(#15) — 돈 요약을 맨 위에 */
+    /* ---- v40: 알뜰 정산형(#15) — 돈 요약을 맨 위에 */
     if (mode === 'budget') html += S.moneyBrief(trip);
 
     /* ---- 요약 카드 */
@@ -210,7 +210,7 @@
     return html;
   };
 
-  /* ----------------------------------- v39: 화면 성향(#15) 알뜰 정산형 요약 */
+  /* ----------------------------------- v40: 화면 성향(#15) 알뜰 정산형 요약 */
   S.moneyBrief = function (trip) {
     var t = Core.totals(trip, trip.data);
     var b = Core.budgetStatus(trip, trip.data);

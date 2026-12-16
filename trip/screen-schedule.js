@@ -375,7 +375,7 @@
   };
 
   /* ------------------------------------------------------------- 일정 탭 */
-  /* ----------------------------------- v39: 화면 성향(#15) 상단 요약 */
+  /* ----------------------------------- v40: 화면 성향(#15) 상단 요약 */
   S.briefCell = function (k, v, sub, cls) {
     return '<div class="mb-cell' + (cls ? ' ' + cls : '') + '">' +
       '<span class="k">' + UI.esc(k) + '</span>' +
@@ -468,7 +468,7 @@
   S.schedule = function (trip, view) {
     view = view || {};
     var day = view.day || S.defaultDay(trip);
-    /* v39: 화면 성향(#15) — 고른 모드에 따라 위쪽 요약과 경고 표시가 달라진다 */
+    /* v40: 화면 성향(#15) — 고른 모드에 따라 위쪽 요약과 경고 표시가 달라진다 */
     var mode = Core.modeKeyOf(view.mode || UI.modeOf(trip));
     var light = mode === 'free';
     var items = Core.sortedSchedules(trip.data, day);
@@ -541,7 +541,7 @@
         '<br><small>일정을 조금 늦추거나 여유 시간을 줄여 보세요. 저장은 그대로 되었어요.</small></span></div>';
     }
 
-    /* v39: 여유 즉흥형 — 빡빡한 경고는 접고 안내 한 줄만 남긴다 */
+    /* v40: 여유 즉흥형 — 빡빡한 경고는 접고 안내 한 줄만 남긴다 */
     if (light) {
       var hidden = tights.length + pairs.length + hoursIssues.length;
       if (hidden) {

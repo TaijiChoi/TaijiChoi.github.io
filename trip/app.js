@@ -207,7 +207,7 @@
       tabEl.innerHTML = '';
       document.title = '트립로그 — 여행 일정 · 가계부';
     } else {
-      /* v39: 화면 성향(#15)을 화면 class로 실어 CSS가 여백·테두리를 조절한다 */
+      /* v40: 화면 성향(#15)을 화면 class로 실어 CSS가 여백·테두리를 조절한다 */
       screenEl.className = 'screen mode-' + Core.modeRead(root.localStorage, trip && trip.id);
       var body = v.tab === 'money' ? Screens.money(trip, v)
         : v.tab === 'check' ? Screens.check(trip, v)

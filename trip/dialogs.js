@@ -2270,7 +2270,7 @@
     var input = document.getElementById('f_budget');
     if (input && v > 0) input.value = String(v);
   };
-  /* ======================================= v39: 화면 성향 모드 (#15)
+  /* ======================================= v40: 화면 성향 모드 (#15)
      세 질문(10초) → 네 가지 화면 모드. 어느 쪽이든 이 기기에만 저장한다. */
   var modeDlg = { trip: null, ans: {} };
   D.modeOpen = function (trip) {
