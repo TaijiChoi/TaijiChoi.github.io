@@ -35,10 +35,15 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function q(sel) { return doc.querySelector(sel); }
   function qa(sel) { return Array.prototype.slice.call(doc.querySelectorAll(sel)); }
-  async function click(el, wait) { if (!el) throw new Error('click target missing'); el.click(); await sleep(wait == null ? 60 : wait); }
+  var AUTH = { uid: 'qa1', displayName: '테스트 재원', email: 'qa@example.com' };
+  function keepSignedIn() {
+    try { if (!f.contentWindow.TL.Auth.signedIn()) f.contentWindow.TL.Auth.testSignIn(AUTH); } catch (e) {}
+  }
+  async function click(el, wait) { if (!el) throw new Error('click target missing'); keepSignedIn(); el.click(); await sleep(wait == null ? 60 : wait); }
   function text(sel) { var el = q(sel); return el ? (el.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
   function type(sel, v) {
     var el = q(sel); if (!el) throw new Error('no field ' + sel);
+    keepSignedIn();
     el.focus();
     el.value = v;
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -65,17 +70,27 @@
     ok(ready(), '앱이 390x844에서 부팅');
     if (!ready()) return finish();
 
-    /* 가짜 로그인 + 모의 계정 저장소 (실제 Firebase 호출 없이 흐름만) */
+    /* 가짜 Firebase 설정 + 가짜 로그인 + 모의 계정 저장소 (실제 Firebase 호출 없이 흐름만) */
     w.eval([
+      'TL.Store.setFirebase({ apiKey: "qa-key", projectId: "qa-project", appId: "qa-app" });',
       'globalThis.__qaIOState = { docs:{}, writes:[], subs:[], unsubs:0, list:[], cb:null };',
       'TL.Account.testSetIO({',
       '  writeDoc: function (p, d) { __qaIOState.docs[p.join("/")] = d; return Promise.resolve(true); },',
       '  deleteDoc: function (p) { delete __qaIOState.docs[p.join("/")]; return Promise.resolve(true); },',
       '  subscribeColl: function (p, cb) { __qaIOState.cb = cb; cb(__qaIOState.list); return function () {}; }',
       '});',
+      'TL.Auth.setProvider({',
+      '  google: function () { TL.Auth.testSignIn({ uid: "qa1", displayName: "테스트 재원", email: "qa@example.com" }); return Promise.resolve({ method: "popup" }); },',
+      '  googleRedirect: function () { TL.Auth.testSignIn({ uid: "qa1", displayName: "테스트 재원", email: "qa@example.com" }); return Promise.resolve({ method: "redirect" }); },',
+      '  signOut: function () { TL.Auth.testSignOut(); return Promise.resolve(true); }',
+      '});',
       'TL.Auth.testSignIn({ uid: "qa1", displayName: "테스트 재원", email: "qa@example.com" });'
     ].join('\n'));
+    await sleep(200);
+    keepSignedIn();
     await sleep(300);
+    keepSignedIn();
+    ok(w.eval('TL.Auth.signedIn()'), '가짜 로그인 유지', w.eval('(TL.Auth.currentUser()||{}).uid'));
 
     /* ============================================ #28 가계부 결제자·키워드 필터 */
     w.eval([
@@ -91,6 +106,10 @@
       'TL.App.openTrip(__t42.id, "money");'
     ].join('\n'));
     await sleep(500);
+    keepSignedIn();
+    await sleep(200);
+    ok(!!w.eval('globalThis.__t42 && __t42.id'), 'v42 가계부 여행 준비');
+    if (!w.eval('globalThis.__t42 && __t42.id')) return finish();
 
     ok(qa('[data-action="filter-payer"]').length === 5, '결제자 칩: 전체 + 일행 3 + 미정', qa('[data-action="filter-payer"]').length);
     ok(text('.payer-chips').indexOf('결제자 미정') >= 0, '결제자 칩: 미정 항목', text('.payer-chips').slice(0, 70));
@@ -169,6 +188,10 @@
       'TL.App.openTrip(__s42.id, "schedule");'
     ].join('\n'));
     await sleep(900);
+    keepSignedIn();
+    await sleep(200);
+    ok(!!w.eval('globalThis.__s42 && __s42.id'), 'v42 동선 여행 준비');
+    if (!w.eval('globalThis.__s42 && __s42.id')) return finish();
 
     /* 지도를 접은 상태 — 커넥터는 지도와 무관하게 보여야 한다 */
     if (q('.route-head[aria-expanded="true"]')) { await click(q('.route-head'), 420); }
