@@ -10,11 +10,9 @@
     var mode = Core.modeKeyOf(view.mode || UI.modeOf(trip));
     var data = trip.data;
     var t = Core.totals(trip, data);
-    var dayKeys = Core.dayList(trip).map(function (d) { return d.key; });
-    var dayFilter = view.mDay || 'all';
-    if (dayFilter !== 'all' && dayKeys.indexOf(dayFilter) < 0) dayFilter = 'all';
-    var catFilter = view.mCat || 'all';
-    if (catFilter !== 'all' && !Core.EXP_CATS.some(function (c) { return c.key === catFilter; })) catFilter = 'all';
+    var days = Core.dayList(trip);
+    var f = S.moneyFilterOf(trip, view);
+    var dayFilter = f.dayFilter, catFilter = f.catFilter, payerFilter = f.payerFilter;
     var html = '<div class="body">';
 
     /* ---- v41: 알뜰 정산형(#15) — 돈 요약을 맨 위에 */
@@ -76,7 +74,6 @@
     }
 
     /* ---- 일별 막대 */
-    var days = Core.dayList(trip);
     var maxDay = 1;
     days.forEach(function (d) { maxDay = Math.max(maxDay, t.byDay[d.key] || 0); });
     html += '<div class="card pad mt12">' +
@@ -112,11 +109,11 @@
     }
     html += '</div>';
 
-    /* ---- 필터 */
+    /* ---- 필터 (v42: 날짜 · 카테고리 + 결제자 · 키워드) */
     html += '<div class="section-title mt16" style="align-items:center">' +
       '<h2>지출 내역</h2>' +
       '<span class="row gap6">' +
-        '<span class="tiny muted">' + ((trip.data.expenses || []).length) + '건</span>' +
+        '<span class="tiny muted" id="exp-count">' + f.count + '건</span>' +
       '</span>' +
     '</div>';
     html += '<div class="chips small" style="margin:0 -16px 6px">' +
@@ -124,43 +121,32 @@
         var label = k === 'all' ? '전체' : Core.dayLabel(trip, k);
         return '<button class="chip' + (dayFilter === k ? ' active' : '') + '" data-action="filter-day" data-day="' + k + '">' + label + '</button>';
       }).join('') + '</div>';
-    html += '<div class="chips small" style="margin:0 -16px 10px">' +
+    html += '<div class="chips small" style="margin:0 -16px 6px">' +
       ['all'].concat(Core.EXP_CATS.map(function (c) { return c.key; })).map(function (k) {
         var label = k === 'all' ? '카테고리 전체' : Core.expCat(k).label;
         return '<button class="chip' + (catFilter === k ? ' active' : '') + '" data-action="filter-cat" data-cat="' + k + '">' + label + '</button>';
       }).join('') + '</div>';
+    /* v42: 결제자 침 — 일행마다 하나씩, 결제자를 모르는 지출이 있으면 '결제자 미정'을 더한다 */
+    html += '<div class="chips small payer-chips" style="margin:0 -16px 8px">' +
+      ['all'].concat(f.payerKeys).map(function (k) {
+        var label = k === 'all' ? '결제자 전체' : k === 'none' ? '결제자 미정' : (Store.memberName(trip, k) || '이름 없음');
+        return '<button class="chip payer' + (payerFilter === k ? ' active' : '') + '" data-action="filter-payer" data-payer="' + UI.esc(k) + '">' +
+          (k === 'none' ? '❓ ' : '') + UI.esc(label) + '</button>';
+      }).join('') + '</div>';
+    /* v42: 키워드 검색 — 입력 중에는 목록 영역만 다시 그려 커서·한글 조합을 유지한다 */
+    html += '<div class="exp-search">' +
+      '<span class="es-ic">' + UI.icon('search', 15) + '</span>' +
+      '<input id="exp-kw" class="es-input" type="search" value="' + UI.esc(f.kw) + '" placeholder="식당·항목·메모 검색"' +
+        ' autocomplete="off" enterkeyhint="search" aria-label="지출 키워드 검색">' +
+      '<button type="button" class="es-clear" id="exp-kw-clear" data-action="filter-kw-clear" aria-label="검색어 지우기"' +
+        (f.kw ? '' : ' style="display:none"') + '>' + UI.icon('close', 14) + '</button>' +
+    '</div>';
+
+    /* v42: 필터된 건수·합계 */
+    html += '<div class="exp-sum" id="exp-sum">' + S.moneySummaryHtml(f) + '</div>';
 
     /* ---- 내역 */
-    var list = ((trip.data && trip.data.expenses) || []).filter(function (e) {
-      if (dayFilter !== 'all' && e.dayKey !== dayFilter) return false;
-      if (catFilter !== 'all' && e.category !== catFilter) return false;
-      return true;
-    });
-    list = Core.orderExpenses(trip, list);
-
-    if (!list.length) {
-      html += '<div class="empty"><div class="emo">🧾</div><h3>지출이 없어요</h3>' +
-        '<p>' + (data.expenses && data.expenses.length ? '필터를 바꾸면 다른 지출이 보여요.' : '여행 중 쓴 돈을 기록하면 정산까지 자동으로 계산돼요.') + '</p>' +
-        '<div class="btn-row"><button class="btn btn-soft" data-action="add-expense">' + UI.icon('plus') + '지출 추가</button></div></div>';
-    } else {
-      var groups = {};
-      var order = [];
-      list.forEach(function (e) {
-        var k = e.dayKey || 'prep';
-        if (!groups[k]) { groups[k] = []; order.push(k); }
-        groups[k].push(e);
-      });
-      html += '<div class="card pad" style="padding:4px 15px">';
-      order.forEach(function (k) {
-        var sum = groups[k].reduce(function (a, e) { return a + Core.expenseKRW(e, trip); }, 0);
-        html += '<div class="day-head" style="margin-top:12px">' +
-          '<span>' + Core.dayLabel(trip, k) + '</span>' +
-          '<span class="tiny muted">' + Core.daySubLabel(trip, k) + '</span>' +
-          '<span class="line"></span><span class="sum">' + Core.fmt(sum) + '원</span></div>';
-        html += groups[k].map(function (e) { return S.expRow(trip, e); }).join('');
-      });
-      html += '</div>';
-    }
+    html += '<div id="exp-list">' + S.moneyListHtml(trip, f) + '</div>';
 
     /* ---- 정산 */
     var set = Core.settle(trip, data);
@@ -273,6 +259,107 @@
           : '<div class="hintline">목표까지 ' + Core.won(Math.max(0, b.remaining)) + ' 남았어요.</div>') +
       '<div class="hintline">' + UI.esc(Core.budgetScopeText(b)) + '</div>' +
     '</div>';
+  };
+
+  /* ------------------------------------ v42(#28): 결제자·키워드 필터
+     · 날짜·카테고리에 더해 결제자(일행)별로 보고, 식당·항목·메모를 키워드로 찾는다
+     · 좌표나 결제자가 없는 지출도 '결제자 미정'으로 모아 볼 수 있게 남긴다 */
+  S.moneyFilterOf = function (trip, view) {
+    view = view || {};
+    var all = ((trip.data && trip.data.expenses) || []).slice();
+    var dayKeys = Core.dayList(trip).map(function (d) { return d.key; });
+    var dayFilter = view.mDay || 'all';
+    if (dayFilter !== 'all' && dayKeys.indexOf(dayFilter) < 0) dayFilter = 'all';
+    var catFilter = view.mCat || 'all';
+    if (catFilter !== 'all' && !Core.EXP_CATS.some(function (c) { return c.key === catFilter; })) catFilter = 'all';
+    var memberIds = (trip.members || []).map(function (m) { return m.id; });
+    var payerFilter = view.mPayer || 'all';
+    if (payerFilter !== 'all' && payerFilter !== 'none' && memberIds.indexOf(payerFilter) < 0) payerFilter = 'all';
+    /* 결제자를 모르는 지출이 있는지 — 있으면 '결제자 미정' 침을 따로 띄운다 */
+    var unassigned = all.filter(function (e) { return !Store.memberName(trip, e.payerId); }).length;
+    var payerKeys = memberIds.slice();
+    if (unassigned) payerKeys.push('none');
+    var kw = String(view.mKw == null ? '' : view.mKw).trim();
+    var low = kw.toLowerCase();
+    var list = all.filter(function (e) {
+      if (dayFilter !== 'all' && e.dayKey !== dayFilter) return false;
+      if (catFilter !== 'all' && e.category !== catFilter) return false;
+      if (payerFilter === 'none') { if (Store.memberName(trip, e.payerId)) return false; }
+      else if (payerFilter !== 'all' && e.payerId !== payerFilter) return false;
+      if (low) {
+        var hay = [e.title, e.memo, Core.expCat(e.category).label].map(function (x) {
+          return String(x == null ? '' : x);
+        }).join(' ').toLowerCase();
+        if (hay.indexOf(low) < 0) return false;
+      }
+      return true;
+    });
+    list = Core.orderExpenses(trip, list);
+    var sum = 0;
+    list.forEach(function (e) { sum += Core.expenseKRW(e, trip); });
+    return {
+      list: list, count: list.length, sum: sum, total: all.length, unassigned: unassigned,
+      dayFilter: dayFilter, catFilter: catFilter, payerFilter: payerFilter,
+      payerKeys: payerKeys, kw: kw,
+      filtered: dayFilter !== 'all' || catFilter !== 'all' || payerFilter !== 'all' || !!kw
+    };
+  };
+
+  /** 필터된 건수·합계 한 줄 */
+  S.moneySummaryHtml = function (f) {
+    var html = '<b>' + f.count + '건</b><span class="es-sep">·</span>합계 <b>' + Core.won(f.sum) + '</b>';
+    if (f.count !== f.total) html += '<span class="es-rest">전체 ' + f.total + '건 중</span>';
+    if (f.kw) html += '<span class="es-kw">“' + UI.esc(f.kw) + '”</span>';
+    if (f.filtered) {
+      html += '<button type="button" class="btn xs btn-ghost es-reset" data-action="filter-reset">필터 지우기</button>';
+    }
+    return html;
+  };
+
+  /** 필터된 지출 목록 (날짜별 묶음) */
+  S.moneyListHtml = function (trip, f) {
+    if (!f.count) {
+      return '<div class="empty"><div class="emo">🧾</div><h3>' + (f.filtered ? '조건에 맞는 지출이 없어요' : '지출이 없어요') + '</h3>' +
+        '<p>' + (f.filtered ? '필터나 검색어를 바꾸면 다른 지출이 보여요.' :
+          (f.total ? '필터를 바꾸면 다른 지출이 보여요.' : '여행 중 쓴 돈을 기록하면 정산까지 자동으로 계산돼요.')) + '</p>' +
+        '<div class="btn-row">' + (f.filtered
+          ? '<button class="btn btn-soft" data-action="filter-reset">필터 지우기</button>'
+          : '<button class="btn btn-soft" data-action="add-expense">' + UI.icon('plus') + '지출 추가</button>') + '</div></div>';
+    }
+    var groups = {}, order = [];
+    f.list.forEach(function (e) {
+      var k = e.dayKey || 'prep';
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(e);
+    });
+    var html = '<div class="card pad" style="padding:4px 15px">';
+    order.forEach(function (k) {
+      var sum = groups[k].reduce(function (a, e) { return a + Core.expenseKRW(e, trip); }, 0);
+      html += '<div class="day-head" style="margin-top:12px">' +
+        '<span>' + Core.dayLabel(trip, k) + '</span>' +
+        '<span class="tiny muted">' + Core.daySubLabel(trip, k) + '</span>' +
+        '<span class="line"></span><span class="sum">' + Core.fmt(sum) + '원</span></div>';
+      html += groups[k].map(function (e) { return S.expRow(trip, e); }).join('');
+    });
+    return html + '</div>';
+  };
+
+  /** 키워드 입력용 — 화면 전체를 다시 그리지 않고 목록·건수·합계만 바꿔 끼운다
+      (다시 그리면 입력 중인 한글 조합과 커서가 끊긴다) */
+  S.moneyRefresh = function (trip, view) {
+    if (!trip) return null;
+    var doc = root.document;
+    if (!doc) return null;
+    var f = S.moneyFilterOf(trip, view);
+    var list = doc.getElementById('exp-list');
+    var sum = doc.getElementById('exp-sum');
+    var cnt = doc.getElementById('exp-count');
+    if (list) list.innerHTML = S.moneyListHtml(trip, f);
+    if (sum) sum.innerHTML = S.moneySummaryHtml(f);
+    if (cnt) cnt.textContent = f.count + '건';
+    var clr = doc.getElementById('exp-kw-clear');
+    if (clr && clr.style) clr.style.display = f.kw ? '' : 'none';
+    return f;
   };
 
   S.expRow = function (trip, e) {

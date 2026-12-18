@@ -751,6 +751,31 @@
       };
     });
   };
+  /* ------------------------------------------- v42(#29): 카드 사이 인접 구간 이동
+     · 하루 동선 지도를 접어 둔 상태에서도 일정 카드 사이에 이동 시간·거리를 보여 주려고
+       카드 순서 그대로 '바로 다음 일정'까지의 한 구간 값을 만든다
+     · 도로 경로(OSRM) 결과가 있으면 그 구간 값(road), 없으면 직선 추정(straight)을 쓴다
+     · 좌표가 하나라도 없으면 null — 그 안내는 카드의 '위치 미지정' 배지가 맡는다 */
+  Core.segMapOf = function (items, route) {
+    var map = {};
+    Core.routeSegments(items, route).forEach(function (s) { map[String(s.fromId) + '>' + String(s.toId)] = s; });
+    return map;
+  };
+  Core.pairTravel = function (a, b, segMap) {
+    if (!Core.hasGeo(a) || !Core.hasGeo(b)) return null;
+    var seg = segMap && segMap[String(a.id) + '>' + String(b.id)];
+    var km = seg ? Number(seg.km) || 0 : Core.distanceKm(a, b);
+    var road = !!(seg && seg.road);
+    var min = road ? (Number(seg.min) || 0) : (seg && isFinite(Number(seg.carMin)) ? Number(seg.carMin) : Core.carMin(km));
+    return {
+      road: road, km: km, min: min,
+      samePlace: !(km > 0),
+      straightKm: road ? (Number(seg.straightKm) || 0) : km,
+      walkMin: seg && isFinite(Number(seg.walkMin)) ? Number(seg.walkMin) : Core.walkMin(km),
+      carMin: seg && isFinite(Number(seg.carMin)) ? Number(seg.carMin) : Core.carMin(km)
+    };
+  };
+
   /** 동선 요약: { segs, km, min, roadCount, straightCount, allRoad, anyRoad } */
   Core.routeSummary = function (items, route) {
     var segs = Core.routeSegments(items, route);

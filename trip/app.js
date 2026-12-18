@@ -6,7 +6,7 @@
   var App = (TL.App = {});
   var A = TL.Actions;
 
-  App.view = { screen: 'home', tripId: null, tab: 'schedule', day: '', mDay: 'all', mCat: 'all', mapOpen: null, mapSource: 'google' };
+  App.view = { screen: 'home', tripId: null, tab: 'schedule', day: '', mDay: 'all', mCat: 'all', mPayer: 'all', mKw: '', mapOpen: null, mapSource: 'google' };
   var scrollMap = {};
   var booted = false;
 
@@ -92,6 +92,8 @@
     App.view.day = '';
     App.view.mDay = 'all';
     App.view.mCat = 'all';
+    App.view.mPayer = 'all';
+    App.view.mKw = '';
     App.view.mapOpen = null;
     Store.setCurrent(id);
     setHash();
@@ -290,6 +292,20 @@
     }
     if (act === 'filter-day') { App.view.mDay = el.getAttribute('data-day'); render(); return; }
     if (act === 'filter-cat') { App.view.mCat = el.getAttribute('data-cat'); render(); return; }
+    /* v42(#28): 결제자 칩 · 키워드 지우기 · 필터 초기화 */
+    if (act === 'filter-payer') { App.view.mPayer = el.getAttribute('data-payer'); render(); return; }
+    if (act === 'filter-kw-clear') {
+      App.view.mKw = '';
+      render();
+      var kwBox = document.getElementById('exp-kw');
+      if (kwBox && kwBox.focus) kwBox.focus();
+      return;
+    }
+    if (act === 'filter-reset') {
+      App.view.mDay = 'all'; App.view.mCat = 'all'; App.view.mPayer = 'all'; App.view.mKw = '';
+      render();
+      return;
+    }
 
     /* 여행/일정/지출/체크/설정 */
     var trip = App.currentTrip();
@@ -333,6 +349,13 @@
   /* 입력 중 미리보기 */
   function onFieldChange(ev) {
     var id = ev.target.id;
+    /* v42(#28): 지출 키워드 검색 — 화면 전체를 다시 그리지 않고 목록·건수·합계만 바로 바꾼다
+       (전체를 다시 그리면 입력 중인 한글 조합과 커서가 끌긴다) */
+    if (id === 'exp-kw') {
+      App.view.mKw = ev.target.value == null ? '' : String(ev.target.value);
+      if (TL.Screens && TL.Screens.moneyRefresh) TL.Screens.moneyRefresh(App.currentTrip(), App.view);
+      return;
+    }
     if (id === 'f_currency') {
       var cur = ev.target.value;
       var rateEl = document.getElementById('f_rate');
@@ -396,7 +419,7 @@
       App.view.screen = 'trip';
       App.view.tripId = r.tripId;
       App.view.tab = r.tab;
-      if (prevTrip !== r.tripId) { App.view.day = ''; App.view.mDay = 'all'; App.view.mCat = 'all'; App.view.mapOpen = null; }
+      if (prevTrip !== r.tripId) { App.view.day = ''; App.view.mDay = 'all'; App.view.mCat = 'all'; App.view.mPayer = 'all'; App.view.mKw = ''; App.view.mapOpen = null; }
       Store.setCurrent(r.tripId);
       render();
       if (prevTrip !== r.tripId) {

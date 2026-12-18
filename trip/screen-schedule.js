@@ -477,7 +477,9 @@
     pairs.forEach(function (p) { overIds[p.aId] = 1; overIds[p.bId] = 1; });
     /* v33: 일정 사이 이동 시간 + 여유(15/30분) — 끝나는 시각 + 이동 + 여유 > 다음 시작이면 빠듯함 */
     var buffer = Core.bufferOf(trip);
-    var gaps = Core.travelGaps(items, S.routeStateOf(items).route, buffer);
+    var route = S.routeStateOf(items).route;   // v42: 도로 경로 결과는 한 번만 읽어 카드 사이 커넥터와 함께 쓴다
+    var gaps = Core.travelGaps(items, route, buffer);
+    var segMap = Core.segMapOf(items, route);
     var gapBy = {};
     gaps.forEach(function (g) { gapBy[g.aId] = g; });
     var tights = gaps.filter(function (g) { return g.tight; });
@@ -485,7 +487,7 @@
     tights.forEach(function (g) { tightBy[g.bId] = g; });
     var html = '';
     html += '<div class="body">';
-    html += S.modeBrief(trip, day, { mode: mode, items: items, tight: tights.length, overlaps: pairs.length, route: S.routeStateOf(items).route });
+    html += S.modeBrief(trip, day, { mode: mode, items: items, tight: tights.length, overlaps: pairs.length, route: route });
     html += S.reserveBar(trip);
     html += S.reserveDashBar(trip);
     html += S.overviewBar(trip);
@@ -561,8 +563,14 @@
           UI.icon('plus') + '일정 추가</button></div>' +
       '</div>';
     } else {
+      /* v42(#29): 카드 사이에 바로 다음 일정까지의 이동 시간·거리를 한 줄 커넥터로 넣는다
+         (지도를 접어 둔 상태에서도 일정 간 시간 여유를 가늠할 수 있게) */
       html += '<div class="tl mode-' + mode + '" id="tl-list" data-day="' + UI.esc(day) + '">' + items.map(function (it, i) {
-        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, light ? null : (tightBy[it.id] || null));
+        var next = items[i + 1] || null;
+        var travel = next ? Core.pairTravel(it, next, segMap) : null;
+        var pairGap = (next && gapBy[it.id] && gapBy[it.id].bId === next.id) ? gapBy[it.id] : null;
+        var conn = next ? S.tlConn(it, next, travel, light ? null : pairGap) : '';
+        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, light ? null : (tightBy[it.id] || null), conn);
       }).join('') + '</div>';
       html += '<button class="btn btn-ghost" data-action="add-schedule" data-day="' + day + '" style="margin-top:6px">' +
         UI.icon('plus') + '일정 추가</button>';
@@ -593,7 +601,29 @@
     UI.toast(n ? '일정 사이 여유를 ' + n + '분으로 두었어요' : '일정 사이 여유를 두지 않았어요', 1800);
   };
 
-  S.scheduleItem = function (trip, it, n, total, overlap, gap, tightGap) {
+  /** v42(#29): 일정 카드 사이 한 줄 이동 커넥터 — 지도를 펼치지 않아도 구간 시간·거리가 보인다
+      · 도로 경로(OSRM) 구간이면 '도로', 아니면 직선 추정임을 함께 적는다
+      · 좌표가 없어 계산할 수 없으면 아무것도 그리지 않는다 (카드의 '위치 미지정' 배지가 안내)
+      · pairGap(시간 여유 계산)이 있고 빠듯하면 색으로도 알린다 */
+  S.tlConn = function (a, b, travel, pairGap) {
+    if (!travel) return '';
+    var tight = !!(pairGap && pairGap.tight);
+    var nose = travel.samePlace;
+    var icon = travel.road ? 'transport' : 'swap';
+    var body = nose
+      ? '<b>같은 자리</b><span class="tc-km">이동 거리 없음</span>'
+      : '<b>이동 약 ' + Core.durLabel(travel.min) + '</b>' +
+        '<span class="tc-km">' + (travel.road ? '도로 ' : '직선 ') + Core.kmLabel(travel.km) + '</span>' +
+        (!travel.road ? '<span class="tc-tag">추정</span>' : '');
+    return '<div class="tl-conn' + (tight ? ' tight' : '') + (travel.road ? ' road' : '') + '"' +
+      ' data-from="' + UI.esc(a.id) + '" data-to="' + UI.esc(b.id) + '"' +
+      ' title="' + UI.esc((a.time ? a.time + ' ' : '') + (a.title || '') + ' → ' + (b.time ? b.time + ' ' : '') + (b.title || '')) + '">' +
+      UI.icon(icon, 12) + body +
+      (tight ? '<span class="tc-tag tight">' + Core.durLabel(-(pairGap.slackMin || 0)) + ' 부족</span>' : '') +
+    '</div>';
+  };
+
+  S.scheduleItem = function (trip, it, n, total, overlap, gap, tightGap, conn) {
     var cat = Core.schedCat(it.category);
     var links = Core.placeLinks(it);
     var hasPlace = !!(it.place || it.title || it.placeName);
@@ -626,7 +656,6 @@
         (hs.state === 'notice' ? '<div class="tl-hours notice">' + UI.icon('bell', 12) + UI.esc(hs.detail) + '</div>' : '') +
         (overlap ? '<div class="tl-warn">' + UI.icon('clock', 12) + '시간이 겹쳐요</div>' : '') +
         (tightGap ? '<div class="tl-warn tight">' + UI.icon('clock', 12) + '앞 일정에서 이동 ' + Core.durLabel(tightGap.travelMin) + ' + 여유를 넣으면 ' + Core.durLabel(-tightGap.slackMin) + ' 모자라요</div>' : '') +
-        (gap && gap.travelMin > 0 && !gap.tight ? '<div class="tl-travel">' + UI.icon('swap', 12) + '다음 일정까지 이동 약 ' + Core.durLabel(gap.travelMin) + (gap.road ? ' · 도로' : ' · 직선 추정') + '</div>' : '') +
         '<div class="tl-foot">' +
           '<button type="button" class="drag-handle" data-drag="handle" data-id="' + UI.esc(it.id) + '" aria-label="' + UI.esc(it.title) + ' 순서 바꾸기">' + UI.icon('grip', 15) + '</button>' +
           (hasPlace ?
@@ -647,6 +676,7 @@
           '</span>' +
         '</div>' +
       '</div>' +
+      (conn || '') +
     '</div>';
   };
 
