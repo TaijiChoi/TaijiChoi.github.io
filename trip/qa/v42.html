@@ -154,7 +154,7 @@
     ok(text('#exp-count') === '1건' && text('#exp-list').indexOf('스타벅스') >= 0, '검색: 카테고리 이름도 찾음', text('#exp-count'));
     type('#exp-kw', '<b>');
     await sleep(280);
-    ok(text('#exp-sum').indexOf('"<b>"') < 0 && text('#exp-sum').indexOf('<b>') < 0, '검색: HTML은 글자로만', text('#exp-sum'));
+    ok(q('.exp-sum .es-kw').innerHTML.indexOf('&lt;b&gt;') >= 0 && !q('.exp-sum .es-kw b'), '검색: HTML은 글자로만', q('.exp-sum .es-kw').innerHTML);
     ok(!!q('#exp-list .empty'), '검색: 결과 없음 안내');
 
     /* 날짜 칩과 함께 */
