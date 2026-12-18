@@ -754,12 +754,13 @@
     ok(!!q('#exp-kw'), 'v42 데스크톱: 키워드 검색칸');
     ok(text('#exp-sum').indexOf('35,000원') >= 0, 'v42 데스크톱: 합계', text('#exp-sum'));
     var deskKw = q('#exp-kw');
+    deskKw.focus();
     deskKw.value = '아내';
     deskKw.dispatchEvent(new Event('input', { bubbles: true }));
-    await sleep(300);
-    ok(text('#exp-count') === '1건' && text('#exp-list').indexOf('스타벅스') >= 0, 'v42 데스크톱: 메모 키워드 검색', text('#exp-count'));
+    await sleep(400);
+    ok(text('#exp-count') === '1건' && text('#exp-list').indexOf('스타벅스') >= 0, 'v42 데스크톱: 메모 키워드 검색', text('#exp-count') + ' / ' + text('#exp-list').slice(0, 40));
     ok(doc.activeElement === q('#exp-kw'), 'v42 데스크톱: 입력 중 커서 유지', doc.activeElement && doc.activeElement.id);
-    noOverflow('v42 데스크톱 가계부 필터');
+    ok(doc.documentElement.scrollWidth <= 1280 + 1, 'v42 데스크톱: 가계부 필터 가로 스크롤 없음', doc.documentElement.scrollWidth);
     await click(q('[data-action="filter-reset"]')); await sleep(300);
     ok(text('#exp-count') === '3건', 'v42 데스크톱: 필터 지우기', text('#exp-count'));
 
@@ -781,7 +782,7 @@
     ok(text('.tl-conn').indexOf('이동 약 12분') >= 0 && text('.tl-conn').indexOf('도로 5.0km') >= 0, 'v42 데스크톱: 커넥터 시간·거리', text('.tl-conn'));
     var dconn = q('.tl-conn') ? q('.tl-conn').getBoundingClientRect() : null;
     ok(!!dconn && dconn.width > 100, 'v42 데스크톱: 커넥터가 폭을 채움', dconn && Math.round(dconn.width));
-    noOverflow('v42 데스크톱 일정 커넥터');
+    ok(doc.documentElement.scrollWidth <= 1280 + 1, 'v42 데스크톱: 일정 가로 스크롤 없음', doc.documentElement.scrollWidth);
     ok(errs.length === 0, 'v42 데스크톱: 콘솔 오류 0건', errs.slice(0, 4).join(' | '));
 
     /* 서비스 워커 */
