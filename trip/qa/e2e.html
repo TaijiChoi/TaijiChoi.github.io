@@ -2355,7 +2355,8 @@
     /* 결제자 미정 침 */
     await click(q('.payer-chips [data-payer="none"]')); await sleep(350);
     ok(text('#exp-count') === '1건' && text('#exp-list').indexOf('회전초밥') >= 0, 'v42 결제자 미정: 그 내역만', text('#exp-list').slice(0, 60));
-    /* 검색: 입력 이벤트로 한 글자씩 — 목록만 바뀌고 입력칸은 그대로 */
+    /* 검색: 입력 이벤트로 한 글자씩 — 목록만 바뀌고 입력칸은 그대로 (결제자는 전체로 되돌리고 시작) */
+    await click(q('.payer-chips [data-payer="all"]')); await sleep(300);
     var kwEl = q('#exp-kw');
     kwEl.focus();
     kwEl.value = '라멘';
@@ -2369,7 +2370,7 @@
     ok(text('#exp-list').indexOf('이치란 라멘') >= 0 && text('#exp-list').indexOf('스타벅스') < 0, 'v42 검색: 항목명으로 거름');
     ok(q('#exp-kw-clear') && q('#exp-kw-clear').style.display !== 'none', 'v42 검색: 지우기 버튼 보임');
     await click(q('#exp-kw-clear')); await sleep(350);
-    ok(text('#exp-count') === '5건', 'v42 검색: 지우면 전체', text('#exp-count'));
+    ok(text('#exp-count') === '5건' && qa('.exp-row').length === 5, 'v42 검색: 지우면 전체', text('#exp-count'));
     /* 메모로도 찾는다 + 필터 조합 */
     await click(q('.payer-chips [data-payer="' + w.eval('__v42m[0].id') + '"]')); await sleep(300);
     var kw2 = q('#exp-kw'); kw2.value = '아내'; kw2.dispatchEvent(new Event('input', { bubbles: true })); await sleep(300);
