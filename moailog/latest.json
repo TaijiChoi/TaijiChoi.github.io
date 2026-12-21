@@ -1,10 +1,10 @@
 {
-  "versionCode": 52,
-  "versionName": "2.5.32",
+  "versionCode": 53,
+  "versionName": "2.5.33",
   "apkFileId": "1xd5bb6CleLpL2XcDpCRZ7dKnm4vM3Afv",
-  "md5": "6fc4bf7af8729ff17d57eb3d50d06e62",
-  "sha256": "d6e4e7b02a49c75d871db0b4bf1f0ef3fe54e5b88a6c843b0d4e65c3113eab2f",
-  "sizeBytes": 46978980,
-  "publishedAt": "2026-12-21T22:21:02+09:00",
-  "notes": "백업 차단, 블루투스 키워드 최소 3자, 권한 거부 안내, 토큰 갱신 대기 상한을 적용했습니다."
+  "md5": "2b90c74be70e5436e839edc06fd107ac",
+  "sha256": "1f3c57457ab28c7152260b9f523759ba871a38a87f55fe2ec6cc2106b57efbc2",
+  "sizeBytes": 26565511,
+  "publishedAt": "2026-12-21T22:46:32+09:00",
+  "notes": "v2.5.32가 debug 빌드로 배포돼 용량이 커지고 느려진 것을 release 빌드로 정정했습니다. 백업 차단, 블루투스 키워드 최소 3자, 권한 거부 안내, 토큰 갱신 대기 상한이 포함돼 있습니다."
 }
