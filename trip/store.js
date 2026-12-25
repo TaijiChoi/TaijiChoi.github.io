@@ -1867,6 +1867,7 @@
       var linkedOnce = false;
       var itemsStarted = false;      // v32: 하위 문서 구독을 한 번만 시작한다
       var membershipTried = false;   // v32: 첫 참여 명단 쓰기를 한 번만 시도한다
+      var seenMetaJson = '';         // v43: 방 문서 내용이 그대로인 '메타데이터만 바뀐' 스냅샷을 가려낸다
       /* v32: 재발급된 새 초대 코드로 들어오는 경우 — 이 코드로 초대받았다는 표시를 먼저 남긴다
          (규칙은 그 표시가 있어야 방 문서를 읽어 준다. 초대 코드 = 방 코드인 방은 필요 없다) */
       var claimReady = (!opts.create && opts.invite && normalizeCode(opts.invite) !== normalizeCode(code))
@@ -1893,6 +1894,35 @@
           // 폭파 기록이 있고, 그 뒤에 새로 만든 방이 아니면 폭파된 방이다
           if (!destroyed && exists && graveHit(grave, metaData)) destroyed = true;
           var cached = !!(snap.metadata && snap.metadata.fromCache);
+          /* v43: includeMetadataChanges 로 들어오는 '메타데이터만 바뀐' 스냅샷(캐시 → 서버 확인, 쓰기 대기 해제)은
+             방 문서 내용이 그대로다 — 연결 상태만 갱신하고 문서 반영·되쓰기·화면 갱신을 되풀이하지 않는다.
+             (캐시된 방을 다시 열면 첫 스냅샷은 fromCache:true, 서버가 '바뀐 것 없음'을 확인하면
+              같은 내용으로 fromCache:false 스냅샷이 한 번 더 온다 — 여기서 '서버 확인 대기'가 풀린다) */
+          var metaJson = exists ? JSON.stringify(metaData || {}) : '';
+          if (!destroyed && exists && seenMetaJson && metaJson === seenMetaJson) {
+            var flipped = false;
+            Store.setFromCache(cached);
+            if (conn && conn.code === code) {
+              if (!cached) {
+                if (conn.phase !== 'live' || conn.cause || conn.err) flipped = true;
+                if (!trip.roomConfirmed || trip.syncPending || syncFails[trip.id]) flipped = true;
+                conn.phase = 'live';
+                conn.serverAt = Date.now();
+                conn.cause = '';
+                conn.err = '';
+                trip.roomConfirmed = true;
+                trip.syncPending = false;
+                clearSyncFail(trip);
+                clearSyncWatch();
+              } else if (conn.phase !== 'live' && conn.phase !== 'connecting') {
+                conn.phase = 'connecting';
+                flipped = true;
+              }
+            }
+            if (flipped) notify();
+            return;
+          }
+          seenMetaJson = metaJson;
           if (destroyed) {
             // 새 방을 만드는 중이면 우리가 곧 이 문서를 덮어쓴다
             if (opts.create) { done(); return; }
@@ -2077,7 +2107,11 @@
         }
         function listenMeta() {
           if (!conn || conn.code !== code) return;
-          conn.unsubs.push(fsMod.onSnapshot(metaRef, onMetaSnap, onMetaErr));
+          /* v43: 캐시된 방에는 첫 스냅샷이 fromCache:true 로 오고, 서버가 '바뀐 것 없음'을 확인해
+             fromCache:false 로 넘어가도 이 옵션이 없으면 스냅샷이 다시 오지 않는다 → '서버 확인 대기'에 멈췄다.
+             includeMetadataChanges 로 메타데이터 변화(캐시↔서버)도 받아 연결 상태를 'live'로 올린다.
+             (하위 문서 목록(colRef) 구독은 연결 상태를 정하지 않으므로 그대로 둔다 — 되풀이 처리 부담만 커진다) */
+          conn.unsubs.push(fsMod.onSnapshot(metaRef, { includeMetadataChanges: true }, onMetaSnap, onMetaErr));
         }
         // 방을 새로 만드는 경우에는 쓰기가 끝난 뒤에 구독한다 (아래 createRoom)
         if (!opts.create) {
