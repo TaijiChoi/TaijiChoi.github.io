@@ -601,12 +601,118 @@
     });
   };
 
-  Places.resultHtml = function (r) {
+  /* ============================================ v46: 이미 추가된 장소 중복 배지
+     · 일정 시트의 장소 검색 결과가 이 여행 일정에 이미 들어 있는 곳인지 본다.
+     · 같은 곳 판별은 이미 앱이 쓰는 규칙을 따른다 — 장소 URL의 id(카카오 place id · OSM node/way id),
+       좌표 열쇠(Core.geoKey, 소수 4자리 ≈ 10m)와 30m 이내, 공백·기호를 뺀 소문자 이름. */
+  Places.PLACE_NEAR_KM = 0.03;
+
+  /** 이름 비교용 정규화: 소문자 · 전각/반각 통일 · 공백과 괄호·기호 제거 */
+  Places.normPlaceName = function (name) {
+    var s = String(name == null ? '' : name).toLowerCase();
+    try { if (s.normalize) s = s.normalize('NFKC'); } catch (e) {}
+    return s.replace(/[\s\u00a0]+/g, '').replace(/[()[\]{}（）【】·・.,'"`~!?\-_/\\:;]/g, '');
+  };
+
+  /** 장소 id 열쇠 — placeId가 있으면 그것, 없으면 장소 URL에서 뽑는다 (카카오 place id · OSM node/way/relation · 구글 cid) */
+  Places.placeKeyOf = function (x) {
+    if (!x) return '';
+    if (x.placeId != null && String(x.placeId).trim()) return 'id:' + String(x.placeId).trim().toLowerCase();
+    var raw = String(x.placeUrl || x.url || '').trim().toLowerCase();
+    if (!raw) return '';
+    var m = raw.match(/place\.map\.kakao\.com\/(\d+)/);
+    if (m) return 'kakao:' + m[1];
+    m = raw.match(/openstreetmap\.org\/(node|way|relation)\/(\d+)/);
+    if (m) return 'osm:' + m[1] + '/' + m[2];
+    m = raw.match(/[?&]cid=(\d+)/);
+    if (m) return 'google:' + m[1];
+    return 'url:' + raw.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  };
+
+  function placeNameOf(x) {
+    if (!x) return '';
+    if (x.placeName) return String(x.placeName);
+    if (x.place) return String(x.place);
+    if (x.name != null) return String(x.name);
+    return String(x.title || '');
+  }
+
+  /** 두 장소가 같은 곳인지 — 맞으면 'id' | 'url' | 'geo' | 'name', 아니면 '' */
+  Places.samePlace = function (a, b) {
+    if (!a || !b) return '';
+    var ka = Places.placeKeyOf(a), kb = Places.placeKeyOf(b);
+    if (ka && kb && ka === kb) return ka.indexOf('url:') === 0 ? 'url' : 'id';
+    var ga = (TL.Core && TL.Core.geoKey) ? TL.Core.geoKey(a) : '';
+    var gb = (TL.Core && TL.Core.geoKey) ? TL.Core.geoKey(b) : '';
+    if (ga && gb) {
+      if (ga === gb) return 'geo';
+      var km = Places.haversineKm(a.lat, a.lng, b.lat, b.lng);
+      if (km != null && km <= Places.PLACE_NEAR_KM) return 'geo';
+    }
+    var na = Places.normPlaceName(placeNameOf(a));
+    var nb = Places.normPlaceName(placeNameOf(b));
+    if (na.length >= 2 && na === nb) return 'name';
+    return '';
+  };
+
+  /**
+   * 검색 결과 r이 여행 일정에 이미 들어 있는지 찾는다.
+   * opts.excludeId: 지금 수정 중인 일정 id — 자기 자신은 '이미 추가됨'으로 보지 않는다.
+   * 반환: null 또는 { by, items:[일정], dayKeys:[], days:[라벨], text:'이미 추가됨 · Day 1' }
+   */
+  Places.findInSchedules = function (trip, r, opts) {
+    if (!trip || !r) return null;
+    var list = (trip.data && trip.data.schedules) || [];
+    var ex = (opts && opts.excludeId != null) ? String(opts.excludeId) : '';
+    var hits = [], by = '';
+    for (var i = 0; i < list.length; i++) {
+      var sc = list[i];
+      if (!sc || (ex && String(sc.id) === ex)) continue;
+      var how = Places.samePlace(r, sc);
+      if (!how) continue;
+      hits.push(sc);
+      if (!by) by = how;
+    }
+    if (!hits.length) return null;
+    var dayKeys = [];
+    hits.forEach(function (sc) {
+      var k = String(sc.dayKey || 'prep');
+      if (dayKeys.indexOf(k) < 0) dayKeys.push(k);
+    });
+    var order = (TL.Core && TL.Core.dayList) ? TL.Core.dayList(trip).map(function (d) { return d.key; }) : [];
+    dayKeys.sort(function (a, b) {
+      var ia = order.indexOf(a), ib = order.indexOf(b);
+      if (ia < 0) ia = order.length;
+      if (ib < 0) ib = order.length;
+      return ia - ib;
+    });
+    var days = dayKeys.map(function (k) {
+      return (TL.Core && TL.Core.dayLabel) ? TL.Core.dayLabel(trip, k) : ('Day ' + k);
+    });
+    var dayText = days.length <= 2 ? days.join(', ') : (days[0] + ' 외 ' + (days.length - 1) + '일');
+    return {
+      by: by, items: hits, dayKeys: dayKeys, days: days,
+      text: '이미 추가됨' + (dayText ? ' · ' + dayText : '')
+    };
+  };
+
+  /** 중복 배지 HTML — dup는 findInSchedules() 결과. 이름·라벨은 모두 이스케이프한다 */
+  Places.dupBadgeHtml = function (dup) {
+    if (!dup) return '';
+    var esc = TL.Core.esc;
+    var title = '이미 일정에 추가된 장소예요' + (dup.days && dup.days.length ? ' · ' + dup.days.join(', ') : '');
+    return '<span class="pl-dup" title="' + esc(title) + '">' + esc(dup.text || '이미 추가됨') + '</span>';
+  };
+
+  Places.resultHtml = function (r, dup) {
     var dist = (r.distKm != null && isFinite(Number(r.distKm))) ? Places.fmtDist(r.distKm) : '';
     var cat = Places.catShort(r.category);
     var sub = [cat, r.address || ''].filter(Boolean).join(' · ');
     return '<div class="pl-main">' +
-      '<span class="pl-name">' + TL.Core.esc(r.name || '(이름 없음)') + '</span>' +
+      '<span class="pl-name-row">' +
+        '<span class="pl-name">' + TL.Core.esc(r.name || '(이름 없음)') + '</span>' +
+        (dup ? Places.dupBadgeHtml(dup) : '') +
+      '</span>' +
       '<span class="pl-addr">' + TL.Core.esc(sub) + '</span>' +
       '</div>' +
       (dist ? '<span class="pl-dist">' + TL.Core.esc(dist) + '</span>' : '') +

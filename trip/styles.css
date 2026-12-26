@@ -1282,3 +1282,37 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .exp-sum .es-kw{font-size:11px;font-weight:800;color:var(--blue-d);background:var(--blue-l);
   border-radius:6px;padding:1px 6px}
 .exp-sum .es-reset{margin-left:auto}
+
+/* ============================================= v46: 최소 이체 요약 · 결제자 미정 원터치 · 장소 중복 배지 */
+.scroll-anchor{scroll-margin-top:68px}
+.unassigned-link{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;width:100%;margin-top:10px;
+  padding:9px 11px;border-radius:11px;border:1px solid #FFE2B0;background:#FFF9EE;color:#8A6100;
+  font:inherit;font-size:11.5px;font-weight:650;line-height:1.45;text-align:left;cursor:pointer}
+.unassigned-link:active{background:#FFF2D8}
+.unassigned-link .ul-go{margin-left:auto;font-weight:800;color:#B7791F;white-space:nowrap}
+.min-xfer{margin-top:12px;padding:11px 12px 10px;border-radius:13px;border:1px solid #BFEADF;
+  background:linear-gradient(160deg,#F2FCF9,#FFFFFF)}
+.min-xfer .mx-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.min-xfer .mx-head b{font-size:12.5px;font-weight:800;color:#007D6F}
+.min-xfer .mx-count{margin-left:auto;font-size:11px;font-weight:800;color:#007D6F;background:#E9F8F4;
+  border-radius:999px;padding:3px 8px;white-space:nowrap}
+.min-xfer .mx-count.ok{background:#EEF3FB;color:#4B6182}
+.min-xfer .mx-list{display:flex;flex-direction:column;gap:5px}
+.min-xfer .mx-row{display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;
+  background:#fff;border:1px solid #D7F0EA;font-size:12.5px;font-weight:700}
+.min-xfer .mx-no{flex:none;width:18px;height:18px;border-radius:50%;background:#E9F8F4;color:#007D6F;
+  font-size:10.5px;font-weight:850;display:grid;place-items:center}
+.min-xfer .mx-from,.min-xfer .mx-to{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.min-xfer .mx-row .arrow{color:#009584;flex:none;display:grid;place-items:center}
+.min-xfer .mx-row .amt{margin-left:auto;flex:none;font-weight:850;color:#007D6F;font-variant-numeric:tabular-nums;white-space:nowrap}
+.min-xfer .mx-empty{padding:4px 2px;font-size:12.5px;color:var(--sub);font-weight:650}
+.min-xfer .mx-foot{display:flex;align-items:center;gap:8px;margin-top:9px}
+.min-xfer .mx-status{flex:1;min-width:0;font-size:11px;font-weight:700;color:var(--sub);line-height:1.4}
+.min-xfer .mx-status.ok{color:#007D6F}
+.min-xfer .mx-status.err{color:#C0392B}
+.min-xfer .mx-copy{flex:none}
+.pl-name-row{display:flex;align-items:center;gap:5px;min-width:0}
+.pl-name-row .pl-name{min-width:0}
+.pl-dup{flex:none;font-size:9.5px;font-weight:800;border-radius:5px;padding:2px 5px;white-space:nowrap;
+  background:#E9F8F4;color:#007D6F;border:1px solid #BFEADF}
+.pl-row.is-dup{border-color:#BFEADF;background:#F8FEFC}

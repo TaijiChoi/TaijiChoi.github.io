@@ -4,6 +4,7 @@
   var TL = (root.TL = root.TL || {});
   var Core = TL.Core, Store = TL.Store, UI = TL.UI;
   var S = (TL.Screens = TL.Screens || {});
+  var A = (TL.Actions = TL.Actions || {});   // v46: 필터 원터치 이동 · 최소 이체 복사 동작
 
   S.money = function (trip, view) {
     view = view || {};
@@ -110,7 +111,7 @@
     html += '</div>';
 
     /* ---- 필터 (v42: 날짜 · 카테고리 + 결제자 · 키워드) */
-    html += '<div class="section-title mt16" style="align-items:center">' +
+    html += '<div class="section-title mt16 scroll-anchor" id="exp-sec" style="align-items:center">' +
       '<h2>지출 내역</h2>' +
       '<span class="row gap6">' +
         '<span class="tiny muted" id="exp-count">' + f.count + '건</span>' +
@@ -167,32 +168,114 @@
         '</div>';
       }).join('');
 
-      if (set.transfers.length) {
-        html += '<div style="margin-top:12px">' +
-          '<div class="tiny" style="font-weight:750;color:var(--ink-2);margin-bottom:6px">이렇게 보내면 정산 끝</div>' +
-          set.transfers.map(function (tr) {
-            return '<div class="transfer">' +
-              '<span>' + UI.esc(tr.fromName) + '</span>' +
-              '<span class="arrow">' + UI.icon('swap', 15) + '</span>' +
-              '<span>' + UI.esc(tr.toName) + '</span>' +
-              '<span class="amt">' + Core.won(tr.amount) + '</span>' +
-            '</div>';
-          }).join('') +
-        '</div>';
-      } else {
-        html += '<div class="empty-settle" style="padding-top:12px">✅ ' + UI.esc(set.hint) + '</div>';
-      }
+      /* v46: 이렇게 보내면 정산 끝 → '최소 이체 요약' (그리디 채무자·채권자 매칭) + 카톡 공유용 원터치 복사 */
+      html += S.minTransferHtml(trip, set, null, t);
       if (set.excluded > 0) {
         html += '<div class="hintline" style="margin-top:10px">🔒 나만 보기로 표시한 ' + Core.won(set.excluded) + '은(는) 정산에서 빠졌어요.</div>';
       }
-      /* v37: 결제자를 알 수 없는 지출은 정산에서 빼고 이유를 알린다 */
+      /* v37: 결제자를 알 수 없는 지출은 정산에서 빼고 이유를 알린다
+         v46: 안내 문구를 원터치 버튼으로 — 누르면 결제자 미정 필터를 켜고 지출 내역으로 부드럽게 내려간다 */
       if (set.unassignedCount > 0) {
-        html += '<div class="hintline" style="margin-top:10px">⚠️ 결제자를 알 수 없는 지출 ' + set.unassignedCount + '건(' + Core.won(set.unassigned) + ')은 정산에서 뺐어요 · 지출을 열어 결제자를 골라 주세요.</div>';
+        html += '<button type="button" class="unassigned-link" data-action="filter-unassigned">' +
+          '<span>⚠️ 결제자를 알 수 없는 지출 ' + set.unassignedCount + '건(' + Core.won(set.unassigned) + ')은 정산에서 뺐어요</span>' +
+          '<span class="ul-go">눌러서 이 지출만 보기 →</span></button>';
       }
     }
     html += '</div>';
 
     html += '</div>';
+    return html;
+  };
+
+  /* ================================================ v46: 최소 이체 요약
+     · Core.settle()의 잔액(rows)을 받아 채무자(잔액 -)와 채권자(잔액 +)를 큰 금액부터
+       그리디로 맞짝지어 이체 횟수를 줄인다 (Core.settle 의 transfers 와 같은 규칙).
+     · 화면 표시와 카톡 공유 문구가 같은 계산을 쓰도록 순수 함수로 둔다. */
+  S.minTransfers = function (rows) {
+    var debtors = [], creditors = [];
+    (rows || []).forEach(function (r) {
+      if (!r) return;
+      var bal = Math.round(Number(r.balance) || 0);
+      if (bal < 0) debtors.push({ id: r.id, name: r.name || '', amount: -bal });
+      else if (bal > 0) creditors.push({ id: r.id, name: r.name || '', amount: bal });
+    });
+    debtors.sort(function (a, b) { return b.amount - a.amount; });
+    creditors.sort(function (a, b) { return b.amount - a.amount; });
+    var transfers = [], i = 0, j = 0, guard = 0;
+    while (i < debtors.length && j < creditors.length && guard++ < 500) {
+      var amt = Math.min(debtors[i].amount, creditors[j].amount);
+      if (amt >= 1) {
+        transfers.push({
+          fromId: debtors[i].id, fromName: debtors[i].name,
+          toId: creditors[j].id, toName: creditors[j].name,
+          amount: Math.round(amt)
+        });
+      }
+      debtors[i].amount -= amt;
+      creditors[j].amount -= amt;
+      if (debtors[i].amount < 0.5) i++;
+      if (creditors[j].amount < 0.5) j++;
+    }
+    var total = 0;
+    transfers.forEach(function (tr) { total += tr.amount; });
+    return { transfers: transfers, count: transfers.length, total: total };
+  };
+
+  /** v46: 카톡에 그대로 붙여넣을 '최소 이체 요약' 문구 (평문 — HTML 아님) */
+  S.shareTransferText = function (trip, data) {
+    var set = Core.settle(trip, data);
+    var t = Core.totals(trip, data);
+    var plan = S.minTransfers(set.rows);
+    var members = (trip && trip.members) || [];
+    var shared = Math.max(0, t.total - t.personal);
+    var avg = members.length ? Math.round(shared / members.length) : 0;
+    var lines = [];
+    lines.push('[' + ((trip && trip.name) || '여행') + '] 정산 · 최소 이체');
+    lines.push('총지출 ' + Core.won(shared) + ' · ' + members.length + '명 · 1인 평균 ' + Core.won(avg));
+    if (t.personal > 0) lines.push('(나만 보기 ' + Core.won(t.personal) + ' 제외)');
+    if (set.unassignedCount > 0) lines.push('(결제자 미정 ' + set.unassignedCount + '건 ' + Core.won(set.unassigned) + '은 빼고 계산했어요)');
+    lines.push('');
+    if (plan.count) {
+      lines.push('💸 ' + plan.count + '번만 이체하면 정산 끝! (총 ' + Core.won(plan.total) + ')');
+      plan.transfers.forEach(function (tr, i) {
+        lines.push((i + 1) + '. ' + tr.fromName + ' → ' + tr.toName + ' : ' + Core.won(tr.amount));
+      });
+    } else {
+      lines.push('✅ ' + (set.hint || '정산할 금액이 없어요'));
+    }
+    return lines.join('\n');
+  };
+
+  /** v46: 정산 카드 안의 최소 이체 요약 박스 (이체 목록 + 카톡 공유용 복사 버튼 + 상태 문구) */
+  S.minTransferHtml = function (trip, set, plan, t) {
+    plan = plan || S.minTransfers((set && set.rows) || []);
+    t = t || Core.totals(trip, trip && trip.data);
+    var count = plan.count;
+    var html = '<div class="min-xfer" id="min-xfer">' +
+      '<div class="mx-head"><b>최소 이체 요약</b>' +
+        (count
+          ? '<span class="mx-count">최소 ' + count + '건 · ' + Core.won(plan.total) + '</span>'
+          : '<span class="mx-count ok">이체할 돈 없음</span>') +
+      '</div>';
+    if (count) {
+      html += '<div class="mx-list">' + plan.transfers.map(function (tr, i) {
+        return '<div class="mx-row">' +
+          '<span class="mx-no">' + (i + 1) + '</span>' +
+          '<span class="mx-from">' + UI.esc(tr.fromName) + '</span>' +
+          '<span class="arrow">' + UI.icon('swap', 14) + '</span>' +
+          '<span class="mx-to">' + UI.esc(tr.toName) + '</span>' +
+          '<span class="amt">' + Core.won(tr.amount) + '</span>' +
+        '</div>';
+      }).join('') + '</div>';
+    } else {
+      html += '<div class="mx-empty">✅ ' + UI.esc((set && set.hint) || '정산할 금액이 없어요') + '</div>';
+    }
+    html += '<div class="mx-foot">' +
+        '<span class="mx-status" id="mx-status" role="status"></span>' +
+        '<button type="button" class="btn xs btn-soft mx-copy" data-action="copy-min-xfer">' +
+          UI.icon('share', 13) + '카톡 공유용 복사</button>' +
+      '</div>' +
+    '</div>';
     return html;
   };
 
@@ -383,5 +466,62 @@
           (foreign ? '<span class="b">' + Core.won(krw) + '</span>' : '')) +
       '</span>' +
     '</button>';
+  };
+  /* ================================================ v46: 원터치 동작
+     · filter-unassigned: 정산 카드의 '결제자 미정 N건' → 결제자 미정 필터를 켜고 지출 내역으로 이동
+     · copy-min-xfer: 최소 이체 요약을 카톡 공유용으로 복사 (클립보드 실패 시 폴백 → 직접 복사 시트) */
+  function scrollToExpenseList() {
+    var doc = root.document;
+    if (!doc) return;
+    var go = function () {
+      var target = doc.getElementById('exp-sec') || doc.getElementById('exp-list');
+      if (!target || typeof target.scrollIntoView !== 'function') return;
+      try { target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      catch (e) { target.scrollIntoView(); }
+    };
+    if (typeof root.requestAnimationFrame === 'function') {
+      /* render()가 이전 스크롤 위치를 되돌리는 rAF 뒤에 실행되어야 해서 두 프레임 기다린다 */
+      root.requestAnimationFrame(function () { root.requestAnimationFrame(go); });
+    } else {
+      setTimeout(go, 0);
+    }
+  }
+  A['filter-unassigned'] = function () {
+    var view = TL.App && TL.App.view;
+    if (!view) return;
+    view.mDay = 'all';
+    view.mCat = 'all';
+    view.mPayer = 'none';
+    view.mKw = '';
+    if (TL.App && TL.App.render) TL.App.render();
+    scrollToExpenseList();
+  };
+
+  function setMinXferStatus(msg, ok) {
+    var doc = root.document;
+    var el = doc && doc.getElementById ? doc.getElementById('mx-status') : null;
+    if (!el) return;
+    el.textContent = msg || '';
+    el.className = 'mx-status' + (msg ? (ok ? ' ok' : ' err') : '');
+  }
+  A['copy-min-xfer'] = function () {
+    var trip = TL.App && TL.App.currentTrip ? TL.App.currentTrip() : null;
+    if (!trip) return;
+    var text = S.shareTransferText(trip, trip.data);
+    var p;
+    try { p = UI.copyAsync(text); } catch (e) { p = Promise.resolve(false); }
+    Promise.resolve(p).catch(function () {
+      /* navigator.clipboard가 없거나 거절된 경우 — textarea 폴백을 한 번 더 시도 */
+      try { return !!(UI.fallbackCopy && UI.fallbackCopy(text)); } catch (e2) { return false; }
+    }).then(function (ok) {
+      if (ok) {
+        setMinXferStatus('복사했어요 · 카톡에 붙여넣으세요 ✓', true);
+        UI.toast('최소 이체 요약을 복사했어요 · 카톡에 붙여넣으세요', 2400);
+        return;
+      }
+      setMinXferStatus('자동 복사가 안 돼요 · 아래 시트에서 길게 눌러 복사해 주세요', false);
+      if (TL.Dialogs && TL.Dialogs.settleTextSheet) TL.Dialogs.settleTextSheet(text);
+      else UI.toast('복사에 실패했어요 · 직접 선택해 복사해 주세요', 3000);
+    });
   };
 })(typeof window !== 'undefined' ? window : globalThis);

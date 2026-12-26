@@ -1187,12 +1187,20 @@
       return;
     }
     dlg.results = out.results;
-    var render = P().resultHtml || function (r) {
-      return '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address) + '</small></span>';
+    var render = P().resultHtml || function (r, dup) {
+      return '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address) + '</small></span>' +
+        (dup && P().dupBadgeHtml ? P().dupBadgeHtml(dup) : '');
+    };
+    /* v46: 이미 이 여행 일정에 있는 장소면 '이미 추가됨 · Day N' 배지를 붙인다 (수정 중인 일정 자신은 빼고) */
+    var dupTrip = dlg && dlg.trip;
+    var dupEx = (dlg && dlg.id) || '';
+    var dupOf = function (r) {
+      return (dupTrip && P().findInSchedules) ? P().findInSchedules(dupTrip, r, { excludeId: dupEx }) : null;
     };
     box.innerHTML = head + (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
       out.results.map(function (r, i) {
-        return '<button type="button" class="pl-row" data-action="pl-pick" data-idx="' + i + '">' + render(r) + '</button>';
+        var dup = dupOf(r);
+        return '<button type="button" class="pl-row' + (dup ? ' is-dup' : '') + '" data-action="pl-pick" data-idx="' + i + '">' + render(r, dup) + '</button>';
       }).join('');
   };
 
@@ -1546,10 +1554,14 @@
       }
       box.innerHTML = (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
         loc.results.map(function (r, i) {
-          return '<button type="button" class="pl-row" data-action="loc-pick" data-idx="' + i + '">' +
-            '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address || '') + '</small></span>' +
-            '<span class="pl-src ' + (r.source === 'kakao' ? 'k' : 'o') + '">' + (r.source === 'kakao' ? '카카오' : 'OSM') + '</span>' +
-          '</button>';
+          /* v46: 이미 이 여행 일정에 있는 장소면 중복 배지를 붙인다 (위치를 지정하려는 일정 자신은 빼고) */
+          var dup = (TL.Places && TL.Places.findInSchedules && loc.trip)
+            ? TL.Places.findInSchedules(loc.trip, r, { excludeId: loc.id || '' }) : null;
+          var row = (TL.Places && TL.Places.resultHtml)
+            ? TL.Places.resultHtml(r, dup)
+            : '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address || '') + '</small></span>' +
+              '<span class="pl-src ' + (r.source === 'kakao' ? 'k' : 'o') + '">' + (r.source === 'kakao' ? '카카오' : 'OSM') + '</span>';
+          return '<button type="button" class="pl-row' + (dup ? ' is-dup' : '') + '" data-action="loc-pick" data-idx="' + i + '">' + row + '</button>';
         }).join('');
     }, function (e) {
       if (box) box.innerHTML = '<div class="hintline">' + UI.esc((e && e.message) || '검색에 실패했어요') + '</div>';
@@ -1800,8 +1812,13 @@
       dlg.results = out.results;
       box.innerHTML = (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
         out.results.map(function (r, i) {
-          return '<button type="button" class="pl-row" data-action="pb-pick" data-idx="' + i + '">' +
-            '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address) + '</small></span></button>';
+          /* v46: 이미 이 여행 일정에 있는 장소면 중복 배지를 붙인다 (플랜B를 바꾸려는 일정 자신은 빼고) */
+          var dup = (TL.Places && TL.Places.findInSchedules && dlg.trip)
+            ? TL.Places.findInSchedules(dlg.trip, r, { excludeId: dlg.id || '' }) : null;
+          var row = (TL.Places && TL.Places.resultHtml)
+            ? TL.Places.resultHtml(r, dup)
+            : '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address) + '</small></span>';
+          return '<button type="button" class="pl-row' + (dup ? ' is-dup' : '') + '" data-action="pb-pick" data-idx="' + i + '">' + row + '</button>';
         }).join('');
     }).catch(function (e) {
       if (box) box.innerHTML = '<div class="hintline">' + UI.esc((e && e.message) || '검색에 실패했어요') + '</div>';
