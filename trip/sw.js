@@ -3,8 +3,8 @@
    · index.html의 ?v= 값과 아래 VERSION을 함께 올린다 (deploy 전 확인: tests/run.py)
    · 같은 버전 안에서 앱 파일만 고쳐 다시 배포할 때는 아래 BUILD 주석을 바꿔 새 서비스워커를 받게 한다
      (스크립트가 바이트까지 같으면 브라우저가 갱신을 건너뛰고 예전 캐시를 계속 쓴다)
-   · BUILD: 43a — '서버 확인 대기'에 영영 멈추던 문제 수정 (방 문서 구독에 includeMetadataChanges — 캐시된 방을 다시 열어 서버가 '바뀐 것 없음'을 확인해도 연결 상태가 live로 바뀌게) */
-var VERSION = '43';
+   · BUILD: 44a — 장소 검색에 '내 위치 근처' 추가 (현재 좌표 → 카카오 Places 위치·반경·거리순, 카테고리 빠른 칩, 거리 표시, OSM 폴백) */
+var VERSION = '44';
 var CACHE = 'triplog-v' + VERSION;
 var ASSETS = [
   './',

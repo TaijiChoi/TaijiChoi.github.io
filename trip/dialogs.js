@@ -713,6 +713,7 @@
     var key = el.getAttribute('data-cat') || 'sight';
     var input = document.getElementById('f_cat');
     if (input) input.value = key;
+    if (dlg && dlg.kind === 'schedule') dlg.catAuto = false;   // v44: 직접 고른 카테고리는 장소 선택이 덮지 않는다
     D.syncCatPick();
   };
 
@@ -956,9 +957,177 @@
     '</div>';
   }
 
+  /* ============================================== v44: 내 위치 기반 근처 검색
+     일정 시트의 장소 검색에서 '내 위치 근처'를 켜면 현재 좌표를 잡아
+     카카오 Places(위치·반경·거리순)로 주변을 찾는다. 카카오가 없으면 OSM 폴백. */
+  var NEAR_FALLBACK = [
+    { key: 'food', code: 'FD6', label: '맛집' },
+    { key: 'cafe', code: 'CE7', label: '카페' },
+    { key: 'sight', code: 'AT4', label: '관광' },
+    { key: 'stay', code: 'AD5', label: '숙소' },
+    { key: 'shop', code: 'CS2', label: '편의점' }
+  ];
+  function nearCats() {
+    var c = P().NEAR_CATS;
+    return (c && c.length) ? c : NEAR_FALLBACK;
+  }
+  function nearCatByCode(code) {
+    var list = nearCats();
+    for (var i = 0; i < list.length; i++) if (list[i].code === code) return list[i];
+    return null;
+  }
+  function nearOf() {
+    if (!dlg || dlg.kind !== 'schedule') return null;
+    if (!dlg.nearby) dlg.nearby = { on: false, chip: 'FD6', lat: null, lng: null, at: 0, radius: 0, busy: false, note: '' };
+    return dlg.nearby;
+  }
+  /** 지금 근처 검색 상태 — 테스트·디버그용 */
+  D.nearState = function () {
+    var nb = nearOf();
+    return nb ? { on: !!nb.on, chip: nb.chip, lat: nb.lat, lng: nb.lng, note: nb.note || '', busy: !!nb.busy } : null;
+  };
+  function nearStatusText() {
+    var nb = nearOf();
+    if (!nb) return '';
+    if (nb.busy) return '내 위치를 확인하는 중…';
+    if (nb.note) return nb.note;
+    if (nb.on && nb.lat != null && isFinite(Number(nb.lat))) {
+      var cat = nearCatByCode(nb.chip);
+      var rad = Number(nb.radius) > 0 ? Number(nb.radius) : (Number(P().NEAR_RADIUS) || 2000);
+      var dist = P().fmtDist ? P().fmtDist(rad / 1000) : '';
+      return '📍 내 위치 주변' + (cat ? ' · ' + cat.label : '') + (dist ? ' · 반경 ' + dist : '');
+    }
+    return '';
+  }
+  function refreshNearUi() {
+    var nb = nearOf();
+    if (!nb) return;
+    var txt = nearStatusText();
+    var st = document.getElementById('pl-near-status');
+    if (st) {
+      st.textContent = txt;
+      st.classList.toggle('hide', !txt);
+      st.classList.toggle('err', !nb.busy && !!nb.note);
+    }
+    var btn = document.querySelector ? document.querySelector('[data-action="pl-near"]') : null;
+    if (btn) {
+      btn.classList.toggle('on', !!nb.on);
+      btn.setAttribute('aria-pressed', nb.on ? 'true' : 'false');
+    }
+    var chips = document.querySelectorAll ? document.querySelectorAll('[data-action="pl-near-cat"]') : [];
+    Array.prototype.forEach.call(chips || [], function (b) {
+      var on = !!nb.on && b.getAttribute('data-code') === nb.chip;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function setNearBox(html) {
+    var box = document.getElementById('pl-results');
+    if (box) box.innerHTML = html;
+  }
+  function nearLoading(msg) {
+    setNearBox('<div class="pl-loading">' + UI.esc(msg || '내 위치 주변을 찾는 중…') + '</div>');
+  }
+  function nearFail(msg) {
+    var note = msg || '위치를 가져오지 못했어요';
+    setNearBox('<div class="hintline near-err">' + UI.esc(note) + '</div>');
+    UI.toast(note, 3400);
+  }
+  /** 위치 확인(2분 안에 잡은 좌표는 재사용) → {lat,lng} 또는 null(실패: nb.note에 안내) */
+  function nearPosition() {
+    var nb = nearOf();
+    if (!nb) return Promise.resolve(null);
+    if (nb.lat != null && nb.lng != null && isFinite(Number(nb.lat)) && isFinite(Number(nb.lng)) && (Date.now() - (nb.at || 0) < 120000)) {
+      return Promise.resolve({ lat: Number(nb.lat), lng: Number(nb.lng) });
+    }
+    nb.busy = true; nb.note = '';
+    refreshNearUi();
+    var getPos = (typeof P().currentPosition === 'function')
+      ? P().currentPosition({ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 })
+      : Promise.reject(new Error('이 브라우저에서는 위치를 쓸 수 없어요'));
+    return getPos.then(function (pos) {
+      nb.busy = false;
+      if (!pos || !isFinite(Number(pos.lat)) || !isFinite(Number(pos.lng))) {
+        nb.note = '위치를 가져오지 못했어요 · 잠시 뒤 다시 눌러 주세요.';
+        refreshNearUi();
+        return null;
+      }
+      nb.lat = Number(pos.lat); nb.lng = Number(pos.lng); nb.at = Date.now(); nb.note = '';
+      refreshNearUi();
+      return { lat: nb.lat, lng: nb.lng };
+    }, function (err) {
+      nb.busy = false;
+      nb.note = (err && err.message) || (P().geoErrorText ? P().geoErrorText(err) : '위치를 가져오지 못했어요');
+      refreshNearUi();
+      return null;
+    });
+  }
+  /** 근처 검색 실행. opts.forceCategory=true면 검색어가 있어도 고른 칩(카테고리)으로 찾는다 */
+  function runNearSearch(opts) {
+    opts = opts || {};
+    var nb = nearOf();
+    if (!nb) return Promise.resolve(null);
+    if (!TL.Places || typeof P().searchNearby !== 'function') {
+      nearFail('주변 검색을 쓸 수 없어요 · 이름을 직접 입력해 주세요');
+      return Promise.resolve(null);
+    }
+    var qEl = document.getElementById('pl_q');
+    var q = (!opts.forceCategory && qEl) ? String(qEl.value || '').trim() : '';
+    var fresh = nb.lat != null && nb.lng != null && isFinite(Number(nb.lat)) && (Date.now() - (nb.at || 0) < 120000);
+    nearLoading(!fresh ? '내 위치를 확인하는 중…' : (q ? '내 위치 주변에서 “' + q + '” 찾는 중…' : '내 위치 주변을 찾는 중…'));
+    return nearPosition().then(function (pos) {
+      if (!pos) { nearFail(nb.note); return null; }
+      nearLoading(q ? '내 위치 주변에서 “' + q + '” 찾는 중…' : '내 위치 주변을 찾는 중…');
+      var rad = Number(nb.radius) > 0 ? Number(nb.radius) : (Number(P().NEAR_RADIUS) || 2000);
+      return Promise.resolve(P().searchNearby({ lat: pos.lat, lng: pos.lng, query: q, code: nb.chip, radius: rad })).then(function (out) {
+        out = out || { results: [], source: '', note: '주변에서 찾지 못했어요' };
+        var results = out.results || [];
+        var cat = nearCatByCode(nb.chip);
+        var what = q ? '“' + q + '”' : (cat ? cat.label : '주변');
+        var dist = P().fmtDist ? P().fmtDist(rad / 1000) : '';
+        var head = '<div class="near-head">📍 내 위치 주변 ' + UI.esc(what) + ' · ' +
+          (results.length ? results.length + '곳' : '결과 없음') + (dist ? ' · 반경 ' + UI.esc(dist) : '') +
+          (out.source === 'osm' ? ' · OSM' : '') + '</div>';
+        D.renderPlaceResults(out, head);
+        if (!results.length && out.note) UI.toast(out.note, 3200);
+        return out;
+      }, function (e) {
+        nearFail((e && e.message) || '주변 검색에 실패했어요');
+        return null;
+      });
+    });
+  }
+  A['pl-near'] = function () {
+    if (!dlg || dlg.kind !== 'schedule') return;
+    if (!TL.Places) { UI.toast('장소 검색을 쓸 수 없어요'); return; }
+    var nb = nearOf();
+    nb.on = !nb.on;
+    if (!nb.on) {                              // 끄면 원래 검색(이름으로)으로 돌아간다
+      nb.note = ''; nb.busy = false;
+      refreshNearUi();
+      setNearBox('');
+      UI.toast('내 위치 근처 검색을 껐어요', 1800);
+      return;
+    }
+    refreshNearUi();
+    runNearSearch();
+  };
+  A['pl-near-cat'] = function (el) {
+    if (!dlg || dlg.kind !== 'schedule') return;
+    if (!TL.Places) { UI.toast('장소 검색을 쓸 수 없어요'); return; }
+    var nb = nearOf();
+    var code = el && el.getAttribute ? el.getAttribute('data-code') : '';
+    if (code) nb.chip = code;
+    nb.on = true;
+    refreshNearUi();
+    runNearSearch({ forceCategory: true });
+  };
+
   function placeBoxHtml(p) {
     var mode = P().mode || 'auto';
     var modes = [['auto', '자동'], ['kakao', '카카오'], ['osm', '해외 OSM']];
+    var nb = nearOf() || { on: false, chip: 'FD6' };
+    var st = nearStatusText();
     return '<div class="place-box">' +
       '<div class="pl-head"><span class="fl">장소 검색</span><span class="pl-modes">' +
         modes.map(function (m) {
@@ -969,9 +1138,20 @@
         '<input class="input" id="pl_q" placeholder="예: 강남역 · 도톤보리 · Namba" autocomplete="off" enterkeyhint="search">' +
         '<button type="button" class="btn btn-soft" style="width:auto;height:44px;padding:0 14px;flex:none" data-action="pl-search">검색</button>' +
       '</div>' +
+      '<div class="near-row">' +
+        '<button type="button" class="near-btn' + (nb.on ? ' on' : '') + '" data-action="pl-near" aria-pressed="' + (nb.on ? 'true' : 'false') + '">' +
+          UI.icon('pin', 14) + '<span>내 위치 근처</span></button>' +
+        '<div class="near-chips" role="group" aria-label="주변에서 찾을 분류">' +
+          nearCats().map(function (c) {
+            var on = !!nb.on && nb.chip === c.code;
+            return '<button type="button" class="near-chip' + (on ? ' on' : '') + '" data-action="pl-near-cat" data-code="' + c.code + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + UI.esc(c.label) + '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
+      '<div id="pl-near-status" class="near-status' + (st ? '' : ' hide') + '">' + UI.esc(st) + '</div>' +
       '<div id="pl-results" class="pl-results"></div>' +
       '<div id="pl-picked" class="pl-picked' + (p ? '' : ' hide') + '">' + pickedHtml(p) + '</div>' +
-      '<div class="hintline">국내는 카카오, 해외는 OpenStreetMap. 검색이 안 되면 직접 입력해도 돼요.</div>' +
+      '<div class="hintline">국내는 카카오, 해외는 OpenStreetMap. <b>내 위치 근처</b>를 누르면 지금 있는 곳 주변을 거리순으로 찾아요. 검색이 안 되면 직접 입력해도 돼요.</div>' +
     '</div>';
   }
 
@@ -997,19 +1177,20 @@
     return D.autoTitle(q);
   };
 
-  D.renderPlaceResults = function (out) {
+  D.renderPlaceResults = function (out, headHtml) {
     var box = document.getElementById('pl-results');
     if (!box) return;
     if (!out) { box.innerHTML = ''; return; }
+    var head = headHtml || '';
     if (!out.results || !out.results.length) {
-      box.innerHTML = '<div class="hintline">' + UI.esc(out.note || '결과가 없어요') + '</div>';
+      box.innerHTML = head + '<div class="hintline">' + UI.esc(out.note || '결과가 없어요') + '</div>';
       return;
     }
     dlg.results = out.results;
     var render = P().resultHtml || function (r) {
       return '<span class="pl-main"><b>' + UI.esc(r.name) + '</b><small>' + UI.esc(r.address) + '</small></span>';
     };
-    box.innerHTML = (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
+    box.innerHTML = head + (out.note ? '<div class="hintline">' + UI.esc(out.note) + '</div>' : '') +
       out.results.map(function (r, i) {
         return '<button type="button" class="pl-row" data-action="pl-pick" data-idx="' + i + '">' + render(r) + '</button>';
       }).join('');
@@ -1022,6 +1203,8 @@
     dlg = {
       kind: 'schedule', id: id || null, trip: trip, results: null, item: item,
       pinSource: Core.mapSource((dlg && dlg.pinSource) || 'google').key, pinOpen: false,
+      catAuto: !item,                                   // v44: 새 일정이면 장소 카테고리를 칩에 자동 반영
+      nearby: { on: false, chip: 'FD6', lat: null, lng: null, at: 0, radius: 0, busy: false, note: '' },
       picked: item && (Core.hasGeo(item) || item.placeName || item.address)
         ? {
           name: item.placeName || item.place || item.title || '', address: item.address || '',
@@ -1132,8 +1315,13 @@
     var qEl = document.getElementById('pl_q');
     var q = qEl ? qEl.value.trim() : '';
     var box = document.getElementById('pl-results');
-    if (!q) { if (qEl) qEl.focus(); UI.toast('장소 이름을 입력해 주세요'); return; }
     if (!TL.Places) { UI.toast('장소 검색을 쓸 수 없어요'); return; }
+    var nb = nearOf();
+    if (nb && nb.on) {                      // v44: 내 위치 근처가 켜져 있으면 주변 우선(검색어 있으면 키워드, 없으면 카테고리)
+      runNearSearch();
+      return;
+    }
+    if (!q) { if (qEl) qEl.focus(); UI.toast('장소 이름을 입력해 주세요'); return; }
     if (box) box.innerHTML = '<div class="pl-loading">검색 중…</div>';
     TL.Places.search(q).then(function (out) {
       D.renderPlaceResults(out);
@@ -1146,13 +1334,20 @@
     var i = Number(el.getAttribute('data-idx'));
     var r = (dlg.results || [])[i];
     if (!r) return;
-    dlg.picked = { name: r.name, address: r.address, lat: r.lat, lng: r.lng, url: r.url, source: r.source };
+    dlg.picked = { name: r.name, address: r.address, lat: r.lat, lng: r.lng, url: r.url, source: r.source, category: r.category || '' };
     var chip = document.getElementById('pl-picked');
     if (chip) { chip.innerHTML = pickedHtml(dlg.picked); chip.classList.remove('hide'); }
     /* v26: 이름칸이 비었거나 자동 값이면 고른 장소명으로 (직접 고친 이름은 유지) */
     D.autoTitle(r.name);
     var placeEl = document.getElementById('f_place');
     if (placeEl) placeEl.value = r.name;
+    /* v44: 주변 검색 결과의 카테고리(맛집·카페·숙소·관광…)를 일정 카테고리 칩에도 맞춘다 (직접 고른 적 없을 때만) */
+    var ck = P().schedCatOf ? P().schedCatOf(r) : '';
+    if (ck && dlg.kind === 'schedule' && dlg.catAuto !== false) {
+      var catEl = document.getElementById('f_cat');
+      if (catEl) catEl.value = ck;
+      if (D.syncCatPick) D.syncCatPick();
+    }
     UI.$$('.pl-row').forEach(function (b) { b.classList.remove('active'); });
     el.classList.add('active');
     setFindLocVisible(!(dlg.picked && Core.hasGeo(dlg.picked)));

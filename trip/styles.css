@@ -691,6 +691,22 @@ body.dragging{user-select:none;-webkit-user-select:none}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pp-src{flex:none;font-size:9.5px;font-weight:800;color:var(--blue-d);background:#fff;border-radius:5px;padding:2px 5px}
 
+/* -------- v44: 내 위치 근처 검색 */
+.near-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.near-btn{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 11px;border-radius:10px;
+  border:1px solid #BFD5FF;background:#F2F7FF;color:var(--blue-d);font-size:11.5px;font-weight:800;
+  font-family:inherit;flex:none;white-space:nowrap}
+.near-btn.on{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 3px 10px rgba(52,120,246,.28)}
+.near-chips{display:flex;flex-wrap:wrap;gap:4px}
+.near-chip{height:28px;padding:0 9px;border-radius:9px;border:1px solid #E3E9F4;background:#fff;
+  color:var(--sub);font-size:11px;font-weight:750;font-family:inherit;white-space:nowrap}
+.near-chip.on{background:#EAF2FF;border-color:#9DC0FF;color:var(--blue-d);font-weight:800}
+.near-status{margin-top:6px;font-size:11px;font-weight:650;color:#2F6BD8;line-height:1.45;overflow-wrap:anywhere}
+.near-status.hide{display:none}
+.near-status.err{color:#C0392B}
+.near-head{font-size:11px;font-weight:750;color:#2F6BD8;padding:2px 2px 0}
+.pl-dist{flex:none;font-size:10.5px;font-weight:800;color:#2F6BD8;background:#EAF2FF;border-radius:6px;padding:2px 6px;white-space:nowrap}
+
 /* -------- 환율 자동 · 실청구액 */
 .rate-line{display:flex;align-items:center;gap:8px;margin-top:5px}
 .rate-line .tiny{flex:1;min-width:0;line-height:1.4}
