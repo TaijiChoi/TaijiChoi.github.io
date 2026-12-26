@@ -515,10 +515,34 @@
     });
   };
 
-  /** 카카오 카테고리 이름('음식점 > 한식 > 국밥')의 마지막 낱말 */
+  /* v45 #30: OSM 원문 type(restaurant·neighbourhood 등) → 짧은 한국어 라벨 */
+  var OSM_CAT_LABEL = {
+    restaurant: '음식점', fast_food: '패스트푸드', food_court: '푸드코트', cafe: '카페', coffee: '카페',
+    bar: '술집', pub: '술집', biergarten: '술집', bakery: '빵집',
+    hotel: '호텔', hostel: '호스텔', guest_house: '게스트하우스', motel: '모텔', apartment: '숙소', resort: '리조트',
+    convenience: '편의점', supermarket: '슈퍼마켓', department_store: '백화점', mall: '쇼핑몰',
+    attraction: '관광명소', museum: '박물관', viewpoint: '전망대', theme_park: '테마파크', zoo: '동물원',
+    artwork: '작품', gallery: '미술관', park: '공원', garden: '정원', memorial: '기념관', castle: '성',
+    temple: '사찰', church: '교회', place_of_worship: '예배당', historic: '유적', monument: '기념물',
+    station: '역', railway: '철도역', subway: '지하철역', bus_station: '버스터미널', airport: '공항',
+    pharmacy: '약국', hospital: '병원', clinic: '의원', bank: '은행', atm: 'ATM', post_office: '우체국',
+    neighbourhood: '동네', city: '도시', town: '타운', village: '마을', suburb: '지구', quarter: '지역',
+    city_district: '구', municipality: '시', county: '군', state: '주', region: '지역', country: '국가',
+    residential: '주거지', commercial: '상업지구', pedestrian: '보행거리', locality: '지역', tourist: '관광지'
+  };
+  var OSM_RAW_CAT = /^[a-z][a-z0-9_]*$/;
+  /** 카카오 카테고리 이름('음식점 > 한식 > 국밥')의 마지막 낱말 — OSM 원문 type은 한국어 라벨로, 모르는 영문 원문 type은 주소 앞에 붙이지 않는다('') */
   Places.catShort = function (category) {
-    var parts = String(category || '').split('>').map(function (s) { return s.trim(); }).filter(Boolean);
-    return parts.length ? parts[parts.length - 1] : '';
+    var raw = String(category || '').trim();
+    if (!raw) return '';
+    var parts = raw.split('>').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!parts.length) return '';
+    var one = parts[parts.length - 1];
+    if (parts.length > 1) return one;                 // 카카오: 마지막 낱말 그대로
+    var key = one.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(OSM_CAT_LABEL, key)) return OSM_CAT_LABEL[key];
+    if (OSM_RAW_CAT.test(one)) return '';             // 모르는 OSM 원문 영문 type은 숨김
+    return one;
   };
 
   /** 장소 결과 → 일정 카테고리 키(sight/food/cafe/stay/transport/shop/etc). 알 수 없으면 '' */
@@ -528,7 +552,7 @@
     var g = String(r.groupCode || r.category_group_code || '').toUpperCase();
     if (GROUP_SCHED_CAT[g]) return GROUP_SCHED_CAT[g];
     var c = String(r.category || '');
-    if (/카페|커피/.test(c)) return 'cafe';
+    if (/카페|커피|cafe|coffee/i.test(c)) return 'cafe';
     if (/음식점|식당|맛집|분식|한식|중식|일식|양식|국밥|고기|restaurant|fast_food|food_court/i.test(c)) return 'food';
     if (/숙박|호텔|모텔|게스트|hotel|guest_house|hostel|motel/i.test(c)) return 'stay';
     if (/관광|명소|문화|박물관|미술관|테마|tourism|museum|attraction|viewpoint/i.test(c)) return 'sight';
