@@ -304,6 +304,11 @@
     var src = S.mapSourceOf(view);
     var routeUrl = Core.routeMapUrl(geo);
     if (open) {
+      /* v47(피클3): Day별 동선 강조 — 다른 날에도 좌표 일정이 있으면 옅게 함께 보여 준다 */
+      var otherGeoDays = Core.dayList(trip).filter(function (d) {
+        return d.key !== day && Core.sortedSchedules(trip.data, d.key).some(Core.hasGeo);
+      });
+      var myLocOn = !!(TL.RouteMap && TL.RouteMap.hasMyLocation && TL.RouteMap.hasMyLocation());
       html += '<div class="map-wrap"><div class="map-src" role="group" aria-label="지도 종류">' +
         Core.mapSourceKeys.map(function (k) {
           var o = Core.mapSource(k);
@@ -311,8 +316,22 @@
           return '<button type="button" class="ms-btn' + (on ? ' active' : '') + '" data-action="map-source" data-src="' + o.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + o.label + '</button>';
         }).join('') +
         '<span class="ms-hint">지도 종류</span></div>' +
+        /* v47(피클3): 지도 도구 — 내 위치 보기(v44 Places.currentPosition) · 전체 일정 다시 맞추기(fitBounds) */
+        '<div class="map-tools" role="group" aria-label="지도 도구">' +
+          '<button type="button" class="map-tool" id="map-my-loc" data-action="map-my-location" aria-pressed="' + (myLocOn ? 'true' : 'false') + '">' +
+            UI.icon('pin', 14) + '<span class="mt-label">내 위치 보기</span></button>' +
+          '<button type="button" class="map-tool" id="map-fit" data-action="map-fit">' +
+            UI.icon('map', 14) + '<span class="mt-label">전체 일정 다시 맞추기</span></button>' +
+        '</div>' +
+        '<div class="map-tool-msg" id="map-tool-msg" role="status" hidden></div>' +
         '<div id="route-map" class="route-map" role="img" aria-label="' + UI.esc(Core.dayLabel(trip, day)) + ' 동선 지도">' +
         '<div class="map-offline" style="display:none">지도를 불러오지 못했어요</div></div>' +
+        /* v47(피클3): 핀 클릭 시 하단 미니 카드 (map.js가 채운다 · 수정은 기존 edit-schedule→Dialogs.schedule) */
+        '<div id="route-mini" class="map-mini" data-day="' + UI.esc(day) + '" hidden></div>' +
+        (otherGeoDays.length
+          ? '<div class="map-day-key"><span class="k sel"><i></i>' + UI.esc(Core.dayLabel(trip, day)) + ' 동선 강조</span>' +
+            '<span class="k oth"><i></i>다른 날 ' + otherGeoDays.length + '일은 옅게</span></div>'
+          : '') +
         '<div class="map-note">' + (src.key === 'google'
           ? 'Google 지도 · 타일이 안 보이면 OSM으로 바꿔 보세요 · 오프라인에서는 지도 그림 없이 아래 구간 정보만 보여요'
           : 'OpenStreetMap · 오프라인에서는 지도 그림 없이 아래 구간 정보만 보여요') + '</div></div>';
@@ -494,7 +513,7 @@
     html += S.dayChips(trip, day, 'pick-day');
     if (day !== 'prep') html += S.weatherCard(trip, day);
     if (!light) html += S.bufferRow(trip, buffer);
-    html += '<div class="row between" style="margin:14px 2px 6px">' +
+    html += '<div class="row between" id="day-head" style="margin:14px 2px 6px">' +
       '<span class="tiny muted">' + Core.daySubLabel(trip, day) + '</span>' +
       '<span class="row" style="gap:10px">' +
         (items.length > 1
@@ -575,6 +594,8 @@
       html += '<button class="btn btn-ghost" data-action="add-schedule" data-day="' + day + '" style="margin-top:6px">' +
         UI.icon('plus') + '일정 추가</button>';
     }
+    /* v47(피클3): 이전/다음 Day 단축 이동 — 기존 pick-day 액션을 그대로 재사용한다 */
+    html += S.dayStep(trip, day);
     html += '</div>';
     return html;
   };
@@ -665,19 +686,150 @@
             : '') +
           '<button type="button" class="tl-map plan' + (planB ? ' on' : '') + '" data-action="plan-b" data-id="' + UI.esc(it.id) + '" aria-label="' + UI.esc(it.title) + ' 플랜B">' + UI.icon('swap', 13) + (planB ? '플랜B 교체' : '플랜B') + '</button>' +
           '<button type="button" class="tl-map exp" data-action="exp-from-sched" data-id="' + UI.esc(it.id) + '" aria-label="' + UI.esc(it.title) + ' 이 일정에 지출 적기">' + UI.icon('wallet', 13) + '지출 적기</button>' +
-          '<span class="tl-actions">' +
-            '<button class="icon-btn" data-action="move-schedule" data-id="' + UI.esc(it.id) + '" data-dir="-1" ' +
-              (n === 1 ? 'disabled' : '') + ' aria-label="위로">' + UI.icon('up', 16) + '</button>' +
-            '<button class="icon-btn" data-action="move-schedule" data-id="' + UI.esc(it.id) + '" data-dir="1" ' +
-              (n === total ? 'disabled' : '') + ' aria-label="아래로">' + UI.icon('down', 16) + '</button>' +
-            '<button class="icon-btn" data-action="copy-schedule" data-id="' + UI.esc(it.id) + '" aria-label="다른 날로 복사">' + UI.icon('copy', 16) + '</button>' +
-            '<button class="icon-btn" data-action="edit-schedule" data-id="' + UI.esc(it.id) + '" aria-label="수정">' + UI.icon('edit', 16) + '</button>' +
-            '<button class="icon-btn danger" data-action="del-schedule" data-id="' + UI.esc(it.id) + '" aria-label="삭제">' + UI.icon('trash', 16) + '</button>' +
+          /* v47(피클3): 아이콘 밀집 완화 — 순서·복사·수정은 한 묶음, 삭제는 간격·구분선·연한 빨강으로 시각 분리(터치 36px 이상) */
+          '<span class="tl-tools">' +
+            '<span class="tl-actions" role="group" aria-label="순서·복사·수정">' +
+              '<button type="button" class="icon-btn" data-action="move-schedule" data-id="' + UI.esc(it.id) + '" data-dir="-1" ' +
+                (n === 1 ? 'disabled' : '') + ' aria-label="위로" title="위로">' + UI.icon('up', 16) + '</button>' +
+              '<button type="button" class="icon-btn" data-action="move-schedule" data-id="' + UI.esc(it.id) + '" data-dir="1" ' +
+                (n === total ? 'disabled' : '') + ' aria-label="아래로" title="아래로">' + UI.icon('down', 16) + '</button>' +
+              '<button type="button" class="icon-btn" data-action="copy-schedule" data-id="' + UI.esc(it.id) + '" aria-label="다른 날로 복사" title="다른 날로 복사">' + UI.icon('copy', 16) + '</button>' +
+              '<button type="button" class="icon-btn" data-action="edit-schedule" data-id="' + UI.esc(it.id) + '" aria-label="수정" title="수정">' + UI.icon('edit', 16) + '</button>' +
+            '</span>' +
+            '<span class="tl-sep" aria-hidden="true"></span>' +
+            '<button type="button" class="icon-btn tl-del danger" data-action="del-schedule" data-id="' + UI.esc(it.id) + '" aria-label="삭제" title="삭제">' + UI.icon('trash', 17) + '</button>' +
           '</span>' +
         '</div>' +
       '</div>' +
       (conn || '') +
     '</div>';
+  };
+
+  /* ========================================= v47(피클3): 일정 카드·지도 UX
+     · 이전/다음 Day 단축 버튼은 기존 pick-day 액션을 그대로 재사용한다 (app.js 수정 없음)
+     · 지도 도구(내 위치·전체 맞추기·미니 카드 닫기)는 TL.Actions에 등록해 app.js 디스패치를 탄다 */
+  /** 이전·다음 Day 단축 이동 대상. d1..dN 순서이고 첫 Day의 이전·마지막 Day의 다음은 없다.
+      (사전준비(prep)에서는 이전 없음 · 다음 Day 1) */
+  S.dayStepTargets = function (trip, day) {
+    var list = Core.dayList(trip).filter(function (d) { return d.key !== 'prep'; });
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) if (list[i].key === day) idx = i;
+    var prev = idx > 0 ? list[idx - 1] : null;
+    var next = idx < 0 ? (list[0] || null) : (idx < list.length - 1 ? list[idx + 1] : null);
+    return { prev: prev, next: next, index: idx, total: list.length };
+  };
+  /** 카드 목록 아래에 놓는 이전/다음 Day 단축 버튼 — 첫 Day·마지막 Day에서는 비활성 */
+  S.dayStep = function (trip, day) {
+    var st = S.dayStepTargets(trip, day);
+    if (!st.total) return '';
+    function btn(dir, target, fallback) {
+      var label = target ? target.label : fallback;
+      var mmdd = target && target.date ? (Core.parse(target.date).getMonth() + 1) + '/' + Core.parse(target.date).getDate() : '';
+      var arrow = UI.icon('back', 15);
+      var attrs = target
+        ? ' data-action="pick-day" data-day="' + UI.esc(target.key) + '" data-day-jump="1" aria-label="' + UI.esc((dir === 'prev' ? '이전 ' : '다음 ') + target.label + '로 이동') + '"'
+        : ' disabled aria-disabled="true" aria-label="' + (dir === 'prev' ? '이전 Day 없음' : '다음 Day 없음') + '"';
+      return '<button type="button" class="day-step-btn ' + dir + '"' + attrs + '>' +
+        (dir === 'prev' ? arrow : '') +
+        '<span class="ds-tx">' + UI.esc(label) + (mmdd ? '<small>' + mmdd + '</small>' : '') + '</span>' +
+        (dir === 'next' ? arrow : '') +
+      '</button>';
+    }
+    var cur = st.index >= 0 ? Core.dayLabel(trip, day) + ' · ' + (st.index + 1) + '/' + st.total : '사전준비';
+    return '<nav class="day-step" aria-label="이전·다음 Day로 이동" data-day="' + UI.esc(day) + '">' +
+      btn('prev', st.prev, '이전 Day') +
+      '<span class="day-step-pos">' + UI.esc(cur) + '</span>' +
+      btn('next', st.next, '다음 Day') +
+    '</nav>';
+  };
+  /** 단축 버튼(pick-day)으로 날짜를 옮긴 직후: 새 날짜 머리로 스크롤하고 이동을 알린다 */
+  S.scrollToDayHead = function () {
+    var raf = root.requestAnimationFrame || function (fn) { setTimeout(fn, 0); };
+    setTimeout(function () {
+      raf(function () {
+        try {
+          var head = root.document && root.document.getElementById('day-head');
+          if (!head || !root.scrollTo) return;
+          var y = head.getBoundingClientRect().top + (root.pageYOffset || root.scrollY || 0) - 64;
+          root.scrollTo(0, Math.max(0, y));
+        } catch (e) {}
+      });
+    }, 0);
+  };
+  if (root.document && root.document.addEventListener) {
+    root.document.addEventListener('click', function (ev) {
+      var t = ev.target;
+      var el = t && t.closest ? t.closest('[data-action="pick-day"][data-day-jump="1"]') : null;
+      if (!el) return;
+      var trip = TL.App && TL.App.currentTrip ? TL.App.currentTrip() : null;
+      var day = el.getAttribute('data-day');
+      if (trip && day) UI.toast(Core.dayLabel(trip, day) + '로 이동했어요', 1400);
+      S.scrollToDayHead();
+    });
+  }
+
+  /** 지도 '내 위치 보기' — v44 Places.currentPosition을 그대로 불러 지도에 표시한다 */
+  A['map-my-location'] = function (el) {
+    var P = TL.Places, RM = TL.RouteMap;
+    if (!P || !P.currentPosition || !RM || !RM.setMyLocation) {
+      UI.toast('이 화면에서는 현재 위치를 쓸 수 없어요', 2400);
+      return;
+    }
+    if (el && el.getAttribute('data-busy') === '1') return;
+    var msgEl = document.getElementById('map-tool-msg');
+    function say(text, isErr) {
+      UI.toast(text, isErr ? 4200 : 2000);
+      if (msgEl) {
+        msgEl.hidden = false;
+        msgEl.className = 'map-tool-msg' + (isErr ? ' err' : '');
+        msgEl.textContent = text;
+      }
+    }
+    var label = el && el.querySelector ? el.querySelector('.mt-label') : null;
+    if (el) { el.setAttribute('data-busy', '1'); el.disabled = true; el.classList.add('busy'); }
+    if (label) label.textContent = '위치 찾는 중…';
+    function done() {
+      if (el) {
+        el.removeAttribute('data-busy');
+        el.disabled = false;
+        el.classList.remove('busy');
+      }
+      if (label) label.textContent = '내 위치 보기';
+    }
+    var go;
+    try { go = P.currentPosition({ timeout: 8000 }); } catch (e) { go = null; }
+    if (!go || typeof go.then !== 'function') {
+      done();
+      say(P.geoErrorText ? P.geoErrorText('unsupported') : '위치를 가져오지 못했어요 · 잠시 뒤 다시 눌러 주세요', true);
+      return;
+    }
+    go.then(function (pos) {
+      done();
+      var ok = RM.setMyLocation(pos, { focus: true });
+      if (ok) {
+        if (el) el.setAttribute('aria-pressed', 'true');
+        say('현재 위치를 지도에 표시했어요', false);
+      } else {
+        say('지도가 아직 준비되지 않았어요 · 잠시 뒤 다시 눌러 주세요', true);
+      }
+    }, function (e) {
+      done();
+      var text = (e && e.message) || (P.geoErrorText ? P.geoErrorText(e) : '') || '위치를 가져오지 못했어요 · 잠시 뒤 다시 눌러 주세요';
+      say(text, true);
+    });
+  };
+
+  /** 지도 '전체 일정 다시 맞추기' — 지금 그린 그 날 핀 전체가 보이게 fitBounds */
+  A['map-fit'] = function () {
+    var RM = TL.RouteMap;
+    var ok = (RM && RM.fitAll) ? RM.fitAll() : false;
+    if (!ok) { UI.toast('지도가 아직 준비되지 않았어요 · 잠시 뒤 다시 눌러 주세요', 2400); return; }
+    UI.toast('전체 일정이 한눈에 보이게 맞췄어요', 1600);
+  };
+
+  /** 핀 미니 카드 닫기 */
+  A['map-mini-close'] = function () {
+    if (TL.RouteMap && TL.RouteMap.closeMini) TL.RouteMap.closeMini();
   };
 
   S.defaultDay = function (trip) {

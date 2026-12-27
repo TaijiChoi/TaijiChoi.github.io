@@ -258,10 +258,23 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .tl-map.kakao{background:#FFF6E0;color:#8A6100}
 .tl-map.google{background:#EAF2FF;color:var(--blue-d)}
 .tl-map svg{width:13px;height:13px}
-.tl-actions{margin-left:auto;display:flex;gap:1px;flex:none}
-.tl-actions .icon-btn{width:32px;height:30px;border-radius:9px;color:var(--sub)}
+/* v47(피클3) #③: 일정 카드 하단 아이콘 밀집 완화 — 편집 묶음과 삭제 버튼을 시각 분리(권장 A안) */
+.tl-tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.tl-actions{display:flex;align-items:center;gap:2px;padding:3px;border-radius:12px;
+  background:#F4F7FC;border:1px solid #E8EEF7}
+.tl-actions .icon-btn{width:34px;height:32px;border-radius:9px;color:var(--sub)}
 .tl-actions .icon-btn svg{width:16px;height:16px}
-.tl-actions .icon-btn:disabled{opacity:.3}
+.tl-actions .icon-btn:disabled{opacity:.28}
+.tl-actions .icon-btn:active{background:#E6EEFA}
+.tl-sep{width:1px;height:22px;background:#E1E8F2;flex:none}
+/* 삭제는 편집 묶음과 간격·구분선으로 떼어 놓고, 연한 빨강 + 터치 영역 36px 이상 */
+.tl-del.icon-btn{width:40px;height:36px;min-width:36px;min-height:36px;border-radius:11px;
+  color:#D92D20;background:#FFF1F0;border:1px solid #FFD7D3}
+.tl-del.icon-btn svg{width:17px;height:17px}
+.tl-del.icon-btn:active{background:#FFE2DF}
+@media (max-width:360px){
+  .tl-tools{margin-left:auto}
+}
 
 /* ------------------------------------------------------------------ money */
 .sum-card{background:linear-gradient(150deg,#1E3A6E 0%,#2C5AA8 55%,#2E8F86 100%);color:#fff;
@@ -1316,3 +1329,84 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .pl-dup{flex:none;font-size:9.5px;font-weight:800;border-radius:5px;padding:2px 5px;white-space:nowrap;
   background:#E9F8F4;color:#007D6F;border:1px solid #BFEADF}
 .pl-row.is-dup{border-color:#BFEADF;background:#F8FEFC}
+
+/* ============================================= v47(피클3): 일정 카드·지도 UX (#③ · #⑤) */
+/* #③ 이전/다음 Day 단축 이동 (기존 pick-day 재사용) */
+.day-step{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin:12px 0 4px;padding:6px;border-radius:14px;background:#F7FAFF;border:1px solid #E3ECFA}
+.day-step-btn{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 11px;
+  border-radius:11px;border:1px solid #D7E4F8;background:#fff;color:var(--blue-d);
+  font-family:inherit;font-size:12.5px;font-weight:800;flex:none;white-space:nowrap}
+.day-step-btn svg{width:15px;height:15px;flex:none}
+.day-step-btn .ds-tx{display:inline-flex;align-items:baseline;gap:4px}
+.day-step-btn .ds-tx small{font-size:10.5px;font-weight:700;color:var(--sub)}
+.day-step-btn.next svg{transform:rotate(180deg)}
+.day-step-btn:active{background:var(--blue-l)}
+.day-step-btn:disabled{opacity:.42;background:#F1F4F9;border-color:#E6EBF3;color:var(--sub)}
+.day-step-pos{flex:1;min-width:0;text-align:center;font-size:11px;font-weight:750;color:var(--sub);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* #⑤ 지도 도구 — 내 위치 보기 · 전체 일정 다시 맞추기 */
+.map-tools{display:flex;gap:6px;margin:0 0 6px;flex-wrap:wrap}
+.map-tool{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:34px;padding:0 10px;
+  border-radius:10px;border:1px solid #D8E6FB;background:#F7FAFF;color:var(--blue-d);
+  font-family:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;flex:1 1 auto}
+.map-tool svg{width:14px;height:14px;flex:none}
+.map-tool:active{background:var(--blue-l)}
+.map-tool.busy,.map-tool:disabled{opacity:.6}
+.map-tool[aria-pressed="true"]{background:#E6F6F2;border-color:#B6E6DC;color:#0A7D66}
+.map-tool-msg{margin:0 0 6px;padding:7px 9px;border-radius:10px;background:#F2F7FF;border:1px solid #D8E6FB;
+  color:#2F6BD8;font-size:11px;font-weight:700;line-height:1.45;overflow-wrap:anywhere}
+.map-tool-msg.err{background:#FEF3F2;border-color:#FFD9D6;color:#B4231F}
+.map-tool-msg[hidden]{display:none}
+.map-day-key{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 2px 3px;
+  font-size:10.5px;font-weight:700;color:var(--sub)}
+.map-day-key .k{display:inline-flex;align-items:center;gap:4px}
+.map-day-key .k i{display:inline-block;width:16px;height:4px;border-radius:2px}
+.map-day-key .k.sel i{background:#1B6EF3}
+.map-day-key .k.oth i{height:3px;opacity:.75;background:repeating-linear-gradient(90deg,#8A99B3 0 3px,transparent 3px 6px)}
+
+/* #⑤ 핀 클릭 하단 미니 카드 — 줄을 누르면 기존 일정 수정 시트(edit-schedule)가 열린다 */
+.map-mini{margin-top:8px;border:1px solid #CFE0FB;border-radius:14px;background:#fff;
+  box-shadow:0 8px 20px rgba(20,45,90,.12);overflow:hidden}
+.map-mini[hidden]{display:none}
+.map-mini .mm-head{display:flex;align-items:center;gap:6px;padding:7px 8px 7px 11px;
+  background:linear-gradient(100deg,#EEF5FF,#F7FAFF);border-bottom:1px solid #E3ECFA}
+.map-mini .mm-head b{flex:1;min-width:0;font-size:12px;font-weight:800;color:var(--blue-d);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-mini .mm-day{flex:none;font-size:10px;font-weight:800;color:#fff;background:var(--blue);
+  border-radius:999px;padding:2px 7px;white-space:nowrap}
+.map-mini .mm-close{flex:none;width:30px;height:30px;border-radius:9px;border:0;background:#fff;
+  color:var(--sub);display:grid;place-items:center}
+.map-mini .mm-list{display:flex;flex-direction:column}
+.map-mini .mm-item{display:flex;align-items:center;gap:8px;width:100%;padding:9px 10px;border:0;
+  border-top:1px solid #F0F4FA;background:#fff;text-align:left;font-family:inherit}
+.map-mini .mm-item:first-child{border-top:0}
+.map-mini .mm-item:active{background:#F4F8FF}
+.map-mini .mm-n{width:24px;height:24px;border-radius:50%;color:#fff;font-size:11.5px;font-weight:800;
+  display:grid;place-items:center;flex:none;border:1.5px solid #fff;box-shadow:0 1px 5px rgba(20,35,70,.22)}
+.map-mini .mm-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.map-mini .mm-tx b{font-size:13px;font-weight:800;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-mini .mm-tx small{font-size:11px;font-weight:650;color:var(--sub);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-mini .mm-edit{flex:none;display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 10px;
+  border-radius:9px;background:var(--blue);color:#fff;font-size:11.5px;font-weight:800;white-space:nowrap}
+.map-mini .mm-edit svg{width:13px;height:13px}
+
+/* #⑤ Day별 동선 강조 — 선택한 날 핀은 크게·눌림 표시, 다른 날은 옅은 작은 점 */
+.rt-icon .rt-pin.sel{width:32px;height:32px;font-size:13px;
+  box-shadow:0 0 0 2.5px rgba(47,123,238,.28),0 4px 12px rgba(20,35,70,.36)}
+.rt-icon .rt-pin.sel.multi{width:auto;height:28px;font-size:11px}
+.rt-icon.sel-on .rt-pin{transform:scale(1.1);
+  box-shadow:0 0 0 4px rgba(47,123,238,.45),0 6px 16px rgba(20,35,70,.4)}
+.rt-other{background:none;border:0}
+.rt-other span{display:block;width:10px;height:10px;border-radius:50%;background:#8A99B3;
+  border:1.5px solid #fff;opacity:.62;box-shadow:0 1px 4px rgba(20,35,70,.2)}
+.rt-icon.me{background:none;border:0}
+.rt-icon .rt-me{position:relative;display:block;width:24px;height:24px;border-radius:50%;box-shadow:none;border:0;background:none}
+.rt-icon .rt-me::before{content:"";position:absolute;inset:0;border-radius:50%;
+  background:rgba(47,123,238,.24);animation:rt-me-pulse 1.8s ease-out infinite}
+.rt-icon .rt-me i{position:absolute;left:5px;top:5px;width:14px;height:14px;border-radius:50%;
+  background:#2F7BEE;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(20,60,140,.45)}
+@keyframes rt-me-pulse{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.7);opacity:0}}
