@@ -1939,8 +1939,12 @@
     var members = trip.members || [];
     var me = Store.meId(trip, members[0] && members[0].id);
     var dayKeys = Core.dayList(trip).map(function (d) { return d.key; });
-    /* v27: 일정 카드에서 열면 그 일정의 날짜·이름으로 미리 채운다 */
-    var wantDay = item ? item.dayKey : (prefill.dayKey || (TL.App.view.day && TL.App.view.day !== 'all' ? TL.App.view.day : 'd1'));
+    /* v48: 새 지출의 기본 날짜는 오늘 — 로컬 타임존의 오늘(Core.todayISO)을 이 여행의 Day로 옮긴다.
+       · 일정 카드에서 연 경우(prefill.dayKey)는 그 일정의 날짜·이름으로 미리 채운다 (v27)
+       · 오늘이 여행 기간 안이면 그 Day, 출발 전이면 사전준비(prep), 끝난 뒤면 마지막 Day (Core.dayKeyOfDate)
+       · 기존 지출 수정(item)은 저장된 원래 날짜(dayKey)를 그대로 둔다 */
+    var wantDay = item ? item.dayKey
+      : (prefill.dayKey || Core.dayKeyOfDate(trip, Core.todayISO()));
     if (dayKeys.indexOf(wantDay) < 0) wantDay = dayKeys[dayKeys.length - 1] || 'prep';
     dlg = {
       kind: 'expense', id: id || null, trip: trip,
