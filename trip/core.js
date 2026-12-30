@@ -361,6 +361,24 @@
     for (var i = 0; i < Core.EXP_CATS.length; i++) if (Core.EXP_CATS[i].key === key) return Core.EXP_CATS[i];
     return Core.EXP_CATS[Core.EXP_CATS.length - 1];
   };
+  /* v49: 결제수단 — 카드 / 상품권 / 계좌이체 / 기타. 빈 값('')은 미지정(예전 지출은 그대로 미지정) */
+  Core.PAY_METHODS = [
+    { key: '', label: '미지정' },
+    { key: 'card', label: '카드' },
+    { key: 'voucher', label: '상품권' },
+    { key: 'transfer', label: '계좌이체' },
+    { key: 'etc', label: '기타' }
+  ];
+  Core.payMethod = function (key) {
+    var k = String(key == null ? '' : key);
+    for (var i = 0; i < Core.PAY_METHODS.length; i++) if (Core.PAY_METHODS[i].key === k) return Core.PAY_METHODS[i];
+    return Core.PAY_METHODS[0];
+  };
+  /** 결제수단 라벨 — 미지정·모르는 값이면 '' (목록 배지·CSV에서 표시를 생략한다) */
+  Core.payMethodLabel = function (key) {
+    var m = Core.payMethod(key);
+    return m.key ? m.label : '';
+  };
 
   /* ------------------------------------------------------------- lists */
   function byOrder(a, b) {
@@ -560,7 +578,8 @@
       for (var i = 0; i < members.length; i++) if (members[i].id === id) return members[i].name;
       return '';
     };
-    var head = ['구분', '날짜', '내용', '카테고리', '금액', '통화', '환율(원)', '원화금액', '결제한사람', '함께쓴사람', '나만보기', '메모', '카드실청구액'];
+    /* v49: 결제수단(카드·상품권·계좌이체·기타, 미지정은 빈칸) 컬럼을 카테고리 뒤에 더한다 */
+    var head = ['구분', '날짜', '내용', '카테고리', '결제수단', '금액', '통화', '환율(원)', '원화금액', '결제한사람', '함께쓴사람', '나만보기', '메모', '카드실청구액'];
     var rows = [head.join(',')];
     var list = Core.orderExpenses(trip, (data && data.expenses) || []);
     list.forEach(function (e) {
@@ -574,6 +593,7 @@
         day.date || '',
         e.title || '',
         Core.expCat(e.category).label,
+        Core.payMethodLabel(e.method),
         Number(e.amount) || 0,
         e.currency || 'KRW',
         rate,
@@ -587,8 +607,8 @@
     });
     var t = Core.totals(trip, data);
     rows.push('');
-    rows.push(['합계', '', '', '', '', '', '', t.total, '', '', '', '', ''].map(Core.csvCell).join(','));
-    rows.push(['정산제외(나만보기)', '', '', '', '', '', '', t.personal, '', '', '', '', ''].map(Core.csvCell).join(','));
+    rows.push(['합계', '', '', '', '', '', '', '', t.total, '', '', '', '', ''].map(Core.csvCell).join(','));
+    rows.push(['정산제외(나만보기)', '', '', '', '', '', '', '', t.personal, '', '', '', '', ''].map(Core.csvCell).join(','));
     return '\ufeff' + rows.join('\r\n') + '\r\n';
   };
 

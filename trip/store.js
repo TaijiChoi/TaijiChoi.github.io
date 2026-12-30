@@ -2808,6 +2808,7 @@
         sharedWith: shared,
         private: !!e.private,
         chargedKRW: isFinite(Number(e.chargedKRW)) && Number(e.chargedKRW) > 0 ? Math.round(Number(e.chargedKRW)) : 0,
+        method: Core.payMethod(e.method).key,
         memo: String(e.memo || '').slice(0, 100),
         createdAt: typeof e.createdAt === 'string' ? e.createdAt : new Date().toISOString()
       };

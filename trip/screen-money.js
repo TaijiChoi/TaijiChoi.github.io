@@ -451,13 +451,16 @@
     var foreign = e.currency && e.currency !== 'KRW';
     var charged = Number(e.chargedKRW) > 0;
     var payer = Store.memberName(trip, e.payerId) || '결제자 미정';
+    var pm = Core.payMethodLabel(e.method);   /* v49: 카드·상품권·계좌이체·기타 (미지정이면 '') */
     var shared = (e.sharedWith && e.sharedWith.length) ? e.sharedWith.length : (trip.members || []).length;
     var subs = [Core.dayLabel(trip, e.dayKey), payer, e.private ? '나만 보기' : shared + '명 함께'];
     if (charged && foreign) subs.push('추정 ' + Core.won(Core.toKRW(e.amount, e.currency, trip.rates, e.rate)));
     return '<button class="exp-row" data-action="edit-expense" data-id="' + UI.esc(e.id) + '" style="width:100%;background:none;border:0;border-bottom:1px solid #F1F4F9;text-align:left">' +
       '<span class="exp-ic" style="background:' + cat.color + '">' + UI.icon(cat.icon, 19) + '</span>' +
       '<span class="exp-main">' +
-        '<span class="exp-title">' + UI.esc(e.title || cat.label) + (e.private ? ' 🔒' : '') + '</span>' +
+        '<span class="exp-title">' + UI.esc(e.title || cat.label) +
+          (pm ? '<span class="exp-pm">' + UI.esc(pm) + '</span>' : '') +
+          (e.private ? ' 🔒' : '') + '</span>' +
         '<span class="exp-sub">' + UI.esc(subs.filter(Boolean).join(' · ')) + '</span>' +
       '</span>' +
       '<span class="exp-amt">' +

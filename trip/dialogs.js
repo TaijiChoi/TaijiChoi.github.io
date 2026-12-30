@@ -1946,6 +1946,10 @@
     var wantDay = item ? item.dayKey
       : (prefill.dayKey || Core.dayKeyOfDate(trip, Core.todayISO()));
     if (dayKeys.indexOf(wantDay) < 0) wantDay = dayKeys[dayKeys.length - 1] || 'prep';
+    /* v49: 일정에서 연 경우 — 내용은 비워 두고(비워 두면 저장할 때 장소명으로 채운다), 위치 정보는 메모에 미리 넣는다
+       · 기존 지출 수정(item)은 저장된 내용·메모·결제수단을 그대로 둔다 */
+    var fromSched = !item && !!(prefill.fromSchedule && prefill.place);
+    var methodVal = item ? Core.payMethod(item.method).key : '';
     dlg = {
       kind: 'expense', id: id || null, trip: trip,
       sharedWith: item ? (item.sharedWith || []).slice() : members.map(function (m) { return m.id; }),
@@ -1953,7 +1957,11 @@
       private: item ? !!item.private : false,
       chargedOn: !!(item && Number(item.chargedKRW) > 0),
       rateManual: false,
-      dayKey: wantDay
+      dayKey: wantDay,
+      method: methodVal,
+      fromSched: fromSched,
+      placeFallback: fromSched ? prefill.place : '',
+      itemTitle: item ? (item.title || '') : ''
     };
     D.trip = trip;
     var cur = item ? item.currency : (trip.baseCurrency || 'KRW');
@@ -1986,9 +1994,25 @@
           UI.icon(c.icon, 15) + c.label + '</button>';
       }).join('') + '</div></div>';
 
-    html += '<div class="form-row"><label class="fl">내용 · 장소</label>' +
-      '<input class="input" id="f_title" placeholder="예: 이치란 라멘" maxlength="50" value="' + UI.esc(item ? item.title : (prefill.title || '')) + '">' +
-      (prefill.title && !item ? '<div class="hintline">일정에서 열어 제목·날짜를 채웠어요. 금액만 넣으면 돼요.</div>' : '') + '</div>';
+    html += '<div class="form-row"><label class="fl" for="f_title">내용</label>' +
+      '<div class="input-x-wrap">' +
+        '<input class="input" id="f_title" autocomplete="off" maxlength="50" placeholder="' +
+          UI.esc(fromSched ? '무엇을 샀는지 입력 (비워 두면 ‘' + prefill.place + '’)' : '무엇을 샀는지 입력 (예: 점심 식사, 기념품)') +
+          '" value="' + UI.esc(item ? item.title : (fromSched ? '' : (prefill.title || ''))) + '">' +
+        /* v49: 한 번 누르면 내용을 싹 지우고 다시 입력할 수 있는 × 버튼 (비어 있으면 숨김) */
+        '<button type="button" class="input-x" id="f_title_clear" data-action="clear-exp-title" aria-label="내용 지우기"' +
+          ((item ? item.title : (fromSched ? '' : (prefill.title || ''))) ? '' : ' hidden') + '>' + UI.icon('close', 14) + '</button>' +
+      '</div>' +
+      (fromSched
+        ? '<div class="hintline">일정에서 열었어요 · 내용을 비워 두면 ‘' + UI.esc(prefill.place) + '’로 저장하고, 위치는 메모에 넣어 뒀어요.</div>'
+        : (prefill.title && !item ? '<div class="hintline">일정에서 열어 제목·날짜를 채웠어요. 금액만 넣으면 돼요.</div>' : '')) + '</div>';
+
+    /* v49: 결제수단 — 카드 / 상품권 / 계좌이체 / 기타. 고른 칩을 다시 누르면 해제(미지정) */
+    html += '<div class="form-row"><label class="fl">결제수단 <span style="font-weight:500">(선택)</span></label>' +
+      '<div class="opt-chips" id="method-chips">' +
+      Core.PAY_METHODS.filter(function (m) { return !!m.key; }).map(function (m) {
+        return '<button type="button" class="opt' + (dlg.method === m.key ? ' active' : '') + '" data-action="pick-pay-method" data-method="' + m.key + '">' + UI.esc(m.label) + '</button>';
+      }).join('') + '</div></div>';
 
     html += '<div class="form-row"><label class="fl">결제한 사람</label><div class="members-pick" id="payer-pick">' +
       members.map(function (m) {
@@ -2021,7 +2045,9 @@
       '</div></div>';
 
     html += '<div class="form-row"><label class="fl">메모 <span style="font-weight:500">(선택)</span></label>' +
-      '<input class="input" id="f_memo" placeholder="예: 3명 세트" maxlength="100" value="' + UI.esc(item ? (item.memo || '') : '') + '"></div>';
+      '<input class="input" id="f_memo" placeholder="예: 3명 세트" maxlength="100" value="' +
+        UI.esc(item ? (item.memo || '') : (prefill.memo || '')) + '">' +
+      (fromSched && prefill.memo ? '<div class="hintline">일정의 위치 정보를 메모에 미리 넣었어요 · 필요 없으면 지워도 돼요.</div>' : '') + '</div>';
 
     html += '<div class="sheet-foot">' +
       (item ? '<button class="btn btn-danger" data-action="del-expense" data-id="' + UI.esc(item.id) + '">삭제</button>' : '') +
@@ -2109,6 +2135,36 @@
     el.classList.toggle('on', dlg.private);
   };
 
+  /* v49: 결제수단 칩 — 한 번 더 누르면 해제(미지정) */
+  A['pick-pay-method'] = function (el) {
+    if (!dlg || dlg.kind !== 'expense') return;
+    var m = el && el.getAttribute ? (el.getAttribute('data-method') || '') : '';
+    if (m && !Core.payMethod(m).key) m = '';
+    if (m && dlg.method === m) m = '';
+    dlg.method = m;
+    UI.$$('#method-chips .opt').forEach(function (b) {
+      b.classList.toggle('active', (b.getAttribute('data-method') || '') === m);
+    });
+  };
+
+  /** v49: 내용 입력칸의 × — 한 번에 지우고 바로 다시 입력할 수 있게 포커스를 input에 둔다 */
+  A['clear-exp-title'] = function () {
+    var inp = document.getElementById('f_title');
+    if (inp) {
+      inp.value = '';
+      try { if (inp.focus) inp.focus(); } catch (e) {}
+    }
+    D.syncTitleClear();
+  };
+  /** v49: 내용이 비어 있으면 × 버튼을 숨긴다 (지출 시트에서만) */
+  D.syncTitleClear = function () {
+    if (!dlg || dlg.kind !== 'expense') return;
+    var inp = document.getElementById('f_title');
+    var btn = document.getElementById('f_title_clear');
+    if (!btn) return;
+    btn.hidden = !(inp && String(inp.value || '').length);
+  };
+
   A['save-expense'] = function () {
     if (!UI.requireLogin('로그인하면 지출을 기록할 수 있어요')) return;
     var trip = tripOf() || TL.App.currentTrip();
@@ -2119,7 +2175,9 @@
     var rate = currency === 'KRW' ? 1 : (Core.num(UI.val('f_rate'), 0) || Store.tripRate(trip, currency));
     var catEl = UI.$('#cat-chips .opt.active');
     var category = catEl ? catEl.getAttribute('data-cat') : 'etc';
-    var title = UI.val('f_title').trim() || Core.expCat(category).label;
+    /* v49: 내용이 비어 있으면 — 일정에서 연 새 지출은 장소명, 기존 지출 수정은 원래 내용, 그밖에는 카테고리 이름 */
+    var typedTitle = UI.val('f_title').trim();
+    var title = typedTitle || dlg.placeFallback || dlg.itemTitle || Core.expCat(category).label;
     var members = trip.members || [];
     var shared = dlg.sharedWith.filter(function (id) { return members.some(function (m) { return m.id === id; }); });
     if (!dlg.private && !shared.length) shared = members.map(function (m) { return m.id; });
@@ -2136,6 +2194,7 @@
       payerId: dlg.payerId || (members[0] && members[0].id) || '',
       sharedWith: shared,
       private: !!dlg.private,
+      method: dlg.method || '',
       memo: UI.val('f_memo').trim()
     };
     var out = dlg.id ? Store.update(trip.id, 'expenses', dlg.id, payload) : Store.add(trip.id, 'expenses', payload);
@@ -2269,7 +2328,12 @@
     var it = ((trip.data && trip.data.schedules) || []).filter(function (s) { return s.id === id; })[0];
     if (!it) { UI.toast('일정을 찾을 수 없어요'); return; }
     if (!UI.requireLogin('로그인하면 지출을 기록할 수 있어요')) return;
-    D.expense(trip, null, { dayKey: it.dayKey, title: it.placeName || it.place || it.title });
+    /* v49: 장소명은 메모(위치 정보)로 보내고 내용은 비워 둔다 — 비워 두고 저장하면 내용에 장소명이 들어간다 */
+    var place = String(it.placeName || it.place || it.title || '').trim();
+    var addr = String(it.address || '').trim();
+    var parts = [];
+    [place, addr].forEach(function (x) { if (x && parts.indexOf(x) < 0) parts.push(x); });
+    D.expense(trip, null, { dayKey: it.dayKey, fromSchedule: true, place: place, memo: parts.join(' · ').slice(0, 100) });
   };
 
   /* ============================ v27: 전체 일정 한눈에 보기 · 인쇄/PDF 저장 */

@@ -375,6 +375,14 @@ select.input{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xml
 .money-in{position:relative}
 .money-in .input{padding-right:52px;font-size:17px;font-weight:700;letter-spacing:-.3px}
 .money-in .cur{position:absolute;right:13px;top:50%;transform:translateY(-50%);font-size:13px;color:var(--sub-2);font-weight:700}
+/* v49: 지출 내용 입력 — 한 번에 싹 지우는 × 버튼 (내용이 비면 숨김) */
+.input-x-wrap{position:relative}
+.input-x-wrap .input{padding-right:46px}
+.input-x{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:32px;height:32px;
+  border-radius:10px;border:0;background:#F1F4F9;color:var(--sub);display:grid;place-items:center}
+.input-x[hidden]{display:none}
+.input-x:active{background:#E6EBF4}
+.input-x svg{width:14px;height:14px}
 
 .opt-chips{display:flex;flex-wrap:wrap;gap:7px}
 .opt{height:36px;padding:0 12px;border-radius:11px;border:1px solid var(--line);background:#fff;
@@ -729,6 +737,9 @@ body.dragging{user-select:none;-webkit-user-select:none}
 #charged-block.hide{display:none}
 .charge-card{border:1px solid var(--line)}
 .exp-amt .b.charge{color:#00927E;font-weight:750}
+/* v49: 결제수단 배지 (카드·상품권·계좌이체·기타, 미지정이면 안 붙는다) */
+.exp-pm{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:6px;background:#EEF3FA;
+  color:#4A5B75;font-size:10.5px;font-weight:750;letter-spacing:-.1px;vertical-align:1px}
 
 /* -------- 예약 초안 · 보관함 */
 .res-text{min-height:118px;font-size:13.5px;line-height:1.5}

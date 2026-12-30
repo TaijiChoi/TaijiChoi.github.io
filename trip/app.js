@@ -259,6 +259,19 @@
   App.render = render;
 
   /* ------------------------------------------------------------- events */
+  /* v49: 시트 바깥 클릭 닫기 판정 — 입력칸 글자를 드래그해 고르다가 바깥에서 손을 떼면
+     click의 target이 공통 조상인 오버레이(.modal)가 되어 시트가 닫히던 문제를 막는다.
+     pointerdown(또는 mousedown)이 오버레이 '자체'에서 시작된 클릭만 닫는다. */
+  function isBackdropEl(t) {
+    return !!(t && t.getAttribute && t.getAttribute('data-action') === 'modal-backdrop');
+  }
+  var backdropDownEl = null;
+  function trackBackdropDown(ev) {
+    backdropDownEl = (ev && ev.button === 2) ? null : (isBackdropEl(ev && ev.target) ? ev.target : null);
+  }
+  document.addEventListener('pointerdown', trackBackdropDown, true);
+  document.addEventListener('mousedown', trackBackdropDown, true);
+
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-action]');
     if (!el) return;
@@ -270,7 +283,10 @@
     if (act === 'go-home') { App.goHome(); return; }
     if (act === 'tab') { App.setTab(el.getAttribute('data-tab')); return; }
     if (act === 'modal-backdrop') {
-      if (ev.target === el) UI.close();
+      /* v49: 오버레이에서 시작해 오버레이에서 끝난 클릭만 닫는다 (안에서 드래그해 밖에서 떼면 유지) */
+      var downEl = backdropDownEl;
+      backdropDownEl = null;
+      if (ev.target === el && downEl === el) UI.close();
       return;
     }
     if (act === 'close-modal') { UI.close(); return; }
@@ -375,6 +391,9 @@
       if (TL.Dialogs.markTimeManual) TL.Dialogs.markTimeManual();
       if (TL.Dialogs.syncTimePick) TL.Dialogs.syncTimePick();
       if (TL.Dialogs.refreshHoursHint) TL.Dialogs.refreshHoursHint();
+    } else if (id === 'f_title') {
+      /* v49: 지출 내용 × 버튼은 내용이 있을 때만 보인다 */
+      if (TL.Dialogs && TL.Dialogs.syncTitleClear) TL.Dialogs.syncTitleClear();
     } else if (id === 'f_amount' || id === 'f_rate' || id === 'f_charged') {
       if (id === 'f_rate' && TL.Dialogs.markRateManual) TL.Dialogs.markRateManual();
       TL.Dialogs.updateExpensePreview();
