@@ -123,6 +123,8 @@
       if (r.state === 'live') UI.toast('다시 연결됐어요 · 일행과 실시간으로 함께 써요', 2400);
       else if (r.state === 'denied') UI.toast(Store.DENIED_MESSAGE, 4200);
       else if (r.state === 'offline') UI.toast('아직 오프라인이에요 · 연결되면 자동으로 다시 시도해요', 3000);
+      /* v51: 아직 확인 중인 것을 실패로 안내하지 않는다 (서버가 늦게 답하면 곧 저절로 live가 된다) */
+      else if (r.state === 'connecting') UI.toast('서버에 다시 연결했어요 · 아직 확인 중이에요 · 조금 뒤 저절로 확인돼요', 3200);
       else UI.toast('아직 서버 확인이 안 돼요 · ' + (r.detail || '잠시 뒤 다시 시도해 주세요'), 4000);
     }, function (e) {
       var code = (e && e.code) || '';
