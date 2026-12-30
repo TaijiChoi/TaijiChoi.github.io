@@ -1575,7 +1575,32 @@
     var opts = needsCreate(trip) ? { create: true } : { code: normalizeCode(trip.remoteCode) };
     return retryConnect(trip.id, opts).then(function (r) {
       notify();
-      return { ok: true, code: (r && r.code) || normalizeCode(trip.remoteCode), report: Store.syncReport(trip) };
+      /* v51: '다시 시도' 결과는 캐시 스냅샷 직후의 '연결 중'이 아니라, 서버 확인까지 조금 기다린 결과로 돌려준다
+         — 예전에는 서버가 곧 확인해 주는데도 화면이 '아직 서버 확인이 안 돼요'로 안내했다 (#28 잔여) */
+      return Store.waitSync(trip.id, SYNC_SETTLE_MS).then(function (rep) {
+        return { ok: true, code: (r && r.code) || normalizeCode(trip.remoteCode), report: rep || Store.syncReport(trip) };
+      });
+    });
+  };
+  /* v51: 재시도의 결과를 판단할 때 기다리는 시간 — 그 안에 서버 확인(live)·실패·오프라인이 결론난다 */
+  var SYNC_SETTLE_MS = 4000;
+  var SYNC_SETTLE_STEP = 250;
+  Store.SYNC_SETTLE_MS = SYNC_SETTLE_MS;
+  /** 서버 확인이 결론날 때까지(또는 ms 까지) 기다렸다가 그때의 동기화 상태를 돌려준다.
+      · 결론: live / failed / denied / offline — 그 밖(connecting·pending)은 시간이 다 될 때까지 다시 본다 */
+  Store.waitSync = function (tripId, ms) {
+    var trip = Store.trip(typeof tripId === 'string' ? tripId : (tripId && tripId.id));
+    if (!trip) return Promise.resolve(null);
+    var limit = isFinite(Number(ms)) && Number(ms) >= 0 ? Number(ms) : SYNC_SETTLE_MS;
+    var started = Date.now();
+    return new Promise(function (resolve) {
+      function tick() {
+        var rep = Store.syncReport(trip);
+        var done = rep.state === 'live' || rep.state === 'failed' || rep.state === 'denied' || rep.state === 'offline';
+        if (done || Date.now() - started >= limit || !Store.trip(trip.id)) { resolve(rep); return; }
+        setTimeout(tick, SYNC_SETTLE_STEP);
+      }
+      tick();
     });
   };
 
