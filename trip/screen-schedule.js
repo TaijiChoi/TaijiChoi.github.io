@@ -584,12 +584,14 @@
     } else {
       /* v42(#29): 카드 사이에 바로 다음 일정까지의 이동 시간·거리를 한 줄 커넥터로 넣는다
          (지도를 접어 둔 상태에서도 일정 간 시간 여유를 가늠할 수 있게) */
+      /* v50: 일정 id → 연결된 지출 목록 (배지·탭 동작이 같은 계산을 쓴다) */
+      var expBySched = Core.linkedExpensesBySchedule(trip);
       html += '<div class="tl mode-' + mode + '" id="tl-list" data-day="' + UI.esc(day) + '">' + items.map(function (it, i) {
         var next = items[i + 1] || null;
         var travel = next ? Core.pairTravel(it, next, segMap) : null;
         var pairGap = (next && gapBy[it.id] && gapBy[it.id].bId === next.id) ? gapBy[it.id] : null;
         var conn = next ? S.tlConn(it, next, travel, light ? null : pairGap) : '';
-        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, light ? null : (tightBy[it.id] || null), conn);
+        return S.scheduleItem(trip, it, i + 1, items.length, !!overIds[it.id], gapBy[it.id] || null, light ? null : (tightBy[it.id] || null), conn, expBySched[it.id] || null);
       }).join('') + '</div>';
       html += '<button class="btn btn-ghost" data-action="add-schedule" data-day="' + day + '" style="margin-top:6px">' +
         UI.icon('plus') + '일정 추가</button>';
@@ -644,10 +646,18 @@
     '</div>';
   };
 
-  S.scheduleItem = function (trip, it, n, total, overlap, gap, tightGap, conn) {
+  S.scheduleItem = function (trip, it, n, total, overlap, gap, tightGap, conn, expList) {
     var cat = Core.schedCat(it.category);
     var links = Core.placeLinks(it);
     var hasPlace = !!(it.place || it.title || it.placeName);
+    /* v50: 이 일정에 연결된 지출이 1건 이상일 때만 제목 아래 메타 줄에 지출 합계 배지 — 0건이면 생략 */
+    var expText = (Core.schedExpenseBadgeText ? Core.schedExpenseBadgeText(trip, expList) : '');
+    var expBadge = expText
+      ? '<button type="button" class="tl-exp-badge" data-action="sched-exp" data-id="' + UI.esc(it.id) + '"' +
+          ' aria-label="' + UI.esc(it.title) + ' 연결 지출 ' + UI.esc(expText) + ' · 눌러서 보기">' +
+          UI.icon('wallet', 12) + '<span class="tlb-tx">' + UI.esc(expText) + '</span>' +
+          '<span class="tlb-go" aria-hidden="true">' + UI.icon('back', 12) + '</span></button>'
+      : '';
     var box = Core.timeBoxOf(it);
     var time = it.time
       ? '<span class="tl-time">' + UI.esc(it.time) + (box && box.hasLen ? '<span class="tl-span">~' + Core.minLabel(box.end) + '</span>' : '') + '</span>'
@@ -667,6 +677,7 @@
           (geo ? '<span class="tl-geo" title="지도에 표시됨">' + UI.icon('pin', 12) + '</span>' : '') +
           '<span class="tl-cat">' + UI.icon(cat.icon, 12) + UI.esc(cat.label) + '</span>' +
         '</div>' +
+        expBadge +
         (it.address ? '<div class="tl-addr">' + UI.esc(it.address) + '</div>' : '') +
         (noGeo ? '<div class="tl-nogeo"><span>' + UI.icon('pin', 12) + '위치 미지정 · 지도·경로에 표시되지 않아요</span>' +
           '<button type="button" class="btn xs btn-ghost" data-action="locate-sched" data-id="' + UI.esc(it.id) + '">위치 지정</button></div>' : '') +

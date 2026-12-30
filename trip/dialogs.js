@@ -1950,6 +1950,9 @@
        · 기존 지출 수정(item)은 저장된 내용·메모·결제수단을 그대로 둔다 */
     var fromSched = !item && !!(prefill.fromSchedule && prefill.place);
     var methodVal = item ? Core.payMethod(item.method).key : '';
+    /* v50: 일정 카드에서 연 지출은 그 일정 id 를 schedId 로 붙여 둔다 (일정 카드 지출 배지의 연결 키)
+       · 기존 지출을 고칠 때는 저장된 연결을 그대로 둔다 — 배지에서 연 옛 지출(이름으로 맞춘 것)은 이때 schedId 를 붙인다 */
+    var schedIdVal = item ? (item.schedId || prefill.schedId || '') : (prefill.schedId || '');
     dlg = {
       kind: 'expense', id: id || null, trip: trip,
       sharedWith: item ? (item.sharedWith || []).slice() : members.map(function (m) { return m.id; }),
@@ -1959,6 +1962,7 @@
       rateManual: false,
       dayKey: wantDay,
       method: methodVal,
+      schedId: schedIdVal,
       fromSched: fromSched,
       placeFallback: fromSched ? prefill.place : '',
       itemTitle: item ? (item.title || '') : ''
@@ -2195,6 +2199,7 @@
       sharedWith: shared,
       private: !!dlg.private,
       method: dlg.method || '',
+      schedId: dlg.schedId || '',
       memo: UI.val('f_memo').trim()
     };
     var out = dlg.id ? Store.update(trip.id, 'expenses', dlg.id, payload) : Store.add(trip.id, 'expenses', payload);
@@ -2333,7 +2338,42 @@
     var addr = String(it.address || '').trim();
     var parts = [];
     [place, addr].forEach(function (x) { if (x && parts.indexOf(x) < 0) parts.push(x); });
-    D.expense(trip, null, { dayKey: it.dayKey, fromSchedule: true, place: place, memo: parts.join(' · ').slice(0, 100) });
+    D.expense(trip, null, { dayKey: it.dayKey, fromSchedule: true, place: place, memo: parts.join(' · ').slice(0, 100), schedId: it.id });
+  };
+
+  /* ================================== v50: 일정 카드 지출 배지 → 그 일정의 지출 보기
+     · 1건이면 그 지출 수정 시트를 바로 연다 (옛 지출은 저장할 때 schedId 를 붙여 명시 연결로 바꾼다)
+     · 2건 이상이면 가계부 탭으로 가서 그 Day 지출만 보고 지출 내역으로 스크롤한다 */
+  A['sched-exp'] = function (el) {
+    var trip = TL.App.currentTrip();
+    if (!trip) return;
+    var id = el && el.getAttribute ? el.getAttribute('data-id') : '';
+    var it = ((trip.data && trip.data.schedules) || []).filter(function (s) { return s.id === id; })[0];
+    if (!it) { UI.toast('일정을 찾을 수 없어요'); return; }
+    var linked = (Core.linkedExpensesBySchedule(trip)[id] || []);
+    if (!linked.length) { UI.toast('이 일정에 연결된 지출이 없어요', 1800); return; }
+    if (linked.length === 1) {
+      if (!UI.requireLogin('로그인하면 지출을 고칠 수 있어요')) return;
+      D.expense(trip, linked[0].id, { schedId: it.id });
+      return;
+    }
+    /* 2건 이상: 그 날 지출 필터로 가계부 탭 이동 */
+    var schedDay = it.dayKey || 'prep';
+    var day = linked.some(function (e) { return (e.dayKey || 'prep') === schedDay; }) ? schedDay : (linked[0].dayKey || 'prep');
+    var view = TL.App && TL.App.view;
+    if (view) {
+      view.mDay = day;
+      view.mCat = 'all';
+      view.mPayer = 'all';
+      view.mKw = '';
+    }
+    if (TL.App.setTab) TL.App.setTab('money');
+    else {
+      if (view) view.tab = 'money';
+      if (TL.App.render) TL.App.render();
+    }
+    if (TL.Screens && TL.Screens.scrollToExpenses) TL.Screens.scrollToExpenses();
+    UI.toast(Core.dayLabel(trip, day) + ' 지출 내역으로 이동했어요', 2000);
   };
 
   /* ============================ v27: 전체 일정 한눈에 보기 · 인쇄/PDF 저장 */

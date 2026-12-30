@@ -2809,6 +2809,8 @@
         private: !!e.private,
         chargedKRW: isFinite(Number(e.chargedKRW)) && Number(e.chargedKRW) > 0 ? Math.round(Number(e.chargedKRW)) : 0,
         method: Core.payMethod(e.method).key,
+        /* v50: 일정 카드 지출 배지의 연결 키 — 일정 id (없으면 '') */
+        schedId: typeof e.schedId === 'string' ? e.schedId.trim().slice(0, 80) : '',
         memo: String(e.memo || '').slice(0, 100),
         createdAt: typeof e.createdAt === 'string' ? e.createdAt : new Date().toISOString()
       };

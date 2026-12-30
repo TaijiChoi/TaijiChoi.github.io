@@ -489,6 +489,8 @@
       setTimeout(go, 0);
     }
   }
+  /* v50: 일정 카드 지출 배지(2건 이상)에서 가계부 탭으로 넘어올 때 지출 내역으로 스크롤 */
+  S.scrollToExpenses = scrollToExpenseList;
   A['filter-unassigned'] = function () {
     var view = TL.App && TL.App.view;
     if (!view) return;

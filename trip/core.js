@@ -462,6 +462,79 @@
     var r = isFinite(Number(rate)) && Number(rate) > 0 ? Number(rate) : Core.rateOf(trip && trip.rates, e.currency);
     return Core.toKRW(e.amount, e.currency, trip && trip.rates, r);
   };
+  /* ===================================================== v50: 일정 ↔ 지출 연결
+     · 지출.schedId 가 일정 id 를 가리키면 그 일정의 지출이다 (일정 카드 '지출 적기'로 만들 때 저장)
+     · v50 이전에 일정 카드에서 만든 옛 지출은 schedId 가 없다 — 그때 미리 채우던 제목/메모 규칙
+       (제목 = 장소명·일정 이름, v49 메모 = '장소명 · 주소')과 같은 날 일정이 '하나만' 맞을 때만 붙인다
+     · 일정이 지워진 고아 지출(schedId 가 살아 있는 일정이 아닌 것)은 어느 카드에도 붙이지 않는다 */
+  Core.schedExpenseNames = function (s) {
+    var out = [];
+    if (!s) return out;
+    [s.placeName, s.place, s.title].forEach(function (x) {
+      var name = String(x == null ? '' : x).trim();
+      if (name && out.indexOf(name) < 0) out.push(name);
+    });
+    return out;
+  };
+  /** 명시 연결(schedId)이 없는 옛 지출이 이 일정에서 '지출 적기'로 만들어졌는지 */
+  Core.legacyExpenseOfSchedule = function (e, s) {
+    if (!e || !s || e.schedId) return false;
+    if (String(e.dayKey || 'prep') !== String(s.dayKey || 'prep')) return false;
+    var title = String(e.title == null ? '' : e.title).trim();
+    var memo = String(e.memo == null ? '' : e.memo).trim();
+    if (!title && !memo) return false;
+    var names = Core.schedExpenseNames(s);
+    for (var i = 0; i < names.length; i++) {
+      var nm = names[i];
+      if (title && title === nm) return true;
+      if (memo && memo === nm) return true;
+      /* v49 '지출 적기' 메모 = '장소명 · 주소' (100자에서 잘릴 수 있어 앞부분으로 본다) */
+      if (memo && memo.indexOf(nm + ' · ') === 0) return true;
+    }
+    return false;
+  };
+  /** 일정 id → 그 일정에 연결된 지출 목록 (일정이 사라진 고아 지출은 빠진다) */
+  Core.linkedExpensesBySchedule = function (trip) {
+    var data = (trip && trip.data) || {};
+    var schedules = (data.schedules || []).filter(function (s) { return s && s.id; });
+    var expenses = (data.expenses || []).filter(function (e) { return e && typeof e === 'object'; });
+    var alive = {};
+    schedules.forEach(function (s) { alive[s.id] = 1; });
+    var map = {};
+    var legacy = [];
+    expenses.forEach(function (e) {
+      if (e.schedId) {
+        var sid = String(e.schedId);
+        if (alive[sid]) (map[sid] = map[sid] || []).push(e);
+        return;   // 일정이 지워진 고아 지출은 카드에 붙이지 않는다
+      }
+      legacy.push(e);
+    });
+    legacy.forEach(function (e) {
+      var cands = schedules.filter(function (s) { return Core.legacyExpenseOfSchedule(e, s); });
+      if (cands.length === 1) {                 // 같은 이름 일정이 둘이면 어느 쪽인지 모르므로 붙이지 않는다
+        var sid = cands[0].id;
+        (map[sid] = map[sid] || []).push(e);
+      }
+    });
+    return map;
+  };
+  /** 일정 카드 지출 배지 문구 — 0건이면 '' (배지 생략)
+     · 1건: ₩18,000 · 카드  (결제수단 미지정이면 ₩18,000)
+     · 2건 이상: ₩42,000 (2건)  (원화 환산 합계 — Core.expenseKRW 재사용) */
+  Core.schedExpenseBadgeText = function (trip, list) {
+    var n = (list || []).length;
+    if (!n) return '';
+    var sum = 0;
+    (list || []).forEach(function (e) { sum += Core.expenseKRW(e, trip); });
+    sum = Math.round(sum);
+    var amt = '₩' + Core.fmt(sum);
+    if (n === 1) {
+      var pm = Core.payMethodLabel(list[0].method);
+      return amt + (pm ? ' · ' + pm : '');
+    }
+    return amt + ' (' + n + '건)';
+  };
   Core.totals = function (trip, data) {
     var list = (data && data.expenses) || [];
     var out = { total: 0, shared: 0, personal: 0, byDay: {}, byCat: {}, count: list.length };

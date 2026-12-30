@@ -1421,3 +1421,13 @@ body.dragging{user-select:none;-webkit-user-select:none}
 .rt-icon .rt-me i{position:absolute;left:5px;top:5px;width:14px;height:14px;border-radius:50%;
   background:#2F7BEE;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(20,60,140,.45)}
 @keyframes rt-me-pulse{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.7);opacity:0}}
+
+/* v50: 일정 카드 지출 배지 — 제목 아래 메타 줄에 연결 지출 합계 인라인 표시 (탭 → 지출 보기) */
+.tl-exp-badge{display:inline-flex;align-items:center;gap:5px;max-width:100%;margin-top:7px;height:26px;
+  padding:0 8px;border:0;border-radius:8px;background:var(--mint-l);color:#068572;
+  font-size:11.5px;font-weight:750;letter-spacing:-.1px;font-variant-numeric:tabular-nums;vertical-align:top}
+.tl-exp-badge svg{width:12px;height:12px;flex:none}
+.tl-exp-badge .tlb-tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-exp-badge .tlb-go{display:inline-flex;align-items:center;margin-left:1px;opacity:.55}
+.tl-exp-badge .tlb-go svg{width:11px;height:11px;transform:rotate(180deg)}
+.tl-exp-badge:active{filter:brightness(.96)}
